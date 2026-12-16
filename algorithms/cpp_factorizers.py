@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import ctypes
 from pathlib import Path
+import shutil
+import subprocess
 
 from algorithms.base import Factorizer
 
@@ -20,6 +22,7 @@ _MODE_MAP = {
     "uber": 4,
     "ecm": 5,
     "mpqs": 6,
+    "siqs": 7,
 }
 
 
@@ -28,10 +31,7 @@ def _load_shared_lib() -> ctypes.CDLL | None:
     if _LIB_CACHE is not None:
         return _LIB_CACHE
 
-    if not _SO_PATH.exists() or (_SRC_PATH.exists() and _SRC_PATH.stat().st_mtime_ns > _SO_PATH.stat().st_mtime_ns):
-        import shutil
-        import subprocess
-
+    if not _SO_PATH.exists():
         if not _SRC_PATH.exists() or shutil.which("g++") is None:
             return None
         subprocess.run(
@@ -74,8 +74,6 @@ def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:
         return None
 
     if _BIN_PATH.exists():
-        import subprocess
-
         proc = subprocess.run([str(_BIN_PATH), mode_name, str(n)], capture_output=True, text=True, check=False)
         if proc.returncode == 0:
             parts = proc.stdout.strip().split()
@@ -113,7 +111,7 @@ class CppSqufofIdea(Factorizer):
 
 class CppQuadraticSieveIdea(Factorizer):
     name = "idea_cpp_qs"
-    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve."
+    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve + SWAR 0x80 scan."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -122,11 +120,20 @@ class CppQuadraticSieveIdea(Factorizer):
 
 class CppMpqsIdea(Factorizer):
     name = "idea_cpp_mpqs"
-    description = "Native C++20 Multi-Core 1-LP Multiple Polynomial Quadratic Sieve + Knuth-Schroeppel multiplier."
+    description = "Native C++20 Multi-Core 1-LP MPQS + Knuth-Schroeppel + SWAR 0x80 scan."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("mpqs", n)
+
+
+class CppSiqsIdea(Factorizer):
+    name = "idea_cpp_siqs"
+    description = "Native C++20 Multi-Core 1-LP SIQS (Gray-Code O(1) poly switch + branchless sieve + SWAR 0x80)."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("siqs", n)
 
 
 class CppEcmIdea(Factorizer):
@@ -140,7 +147,7 @@ class CppEcmIdea(Factorizer):
 
 class CppUberHybridIdea(Factorizer):
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Fermat and p-1 probes, then size-adaptive Brent-Rho, SQUFOF or MPQS."
+    description = "Native C++20 Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP SIQS + Montgomery Rho."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:

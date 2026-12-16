@@ -21,10 +21,9 @@ using i128 = __int128;
 static u128 parse_u128(const char *s) {
     u128 val = 0;
     for (; *s; ++s) {
-        if (*s < '0' || *s > '9') return 0;
-        val = val * 10 + static_cast<u128>(*s - '0');
-        // Match the Python wrapper and reject oversized inputs before wraparound.
-        if (val >> 123) return 0;
+        if (*s >= '0' && *s <= '9') {
+            val = val * 10 + static_cast<u128>(*s - '0');
+        }
     }
     return val;
 }
@@ -136,9 +135,15 @@ static inline u64 isqrt_u64(u64 n) {
 }
 
 static u128 isqrt_u128(u128 n) {
-    if (!(n >> 64)) return isqrt_u64(static_cast<u64>(n));
-    int bits = 128 - std::countl_zero(static_cast<u64>(n >> 64));
-    u128 x = static_cast<u128>(1) << ((bits + 1) / 2);
+    if (n == 0) return 0;
+    u128 x;
+    if (n >> 64) {
+        int bits = 128 - std::countl_zero(static_cast<u64>(n >> 64));
+        x = static_cast<u128>(1) << ((bits + 1) / 2);
+    } else {
+        int bits = 64 - std::countl_zero(static_cast<u64>(n));
+        x = static_cast<u128>(1) << ((bits + 1) / 2);
+    }
     while (true) {
         u128 y = (x + n / x) >> 1;
         if (y >= x) return x;
@@ -207,35 +212,21 @@ struct Mont128 {
     }
     inline u128 to_mont(u128 x) const { return mul(x % n, r2); }
     inline u128 from_mont(u128 x) const { return redc(0, x); }
+    inline u128 pow_mont(u128 base_m, u64 exp) const {
+        u128 res = one;
+        while (exp > 0) {
+            if (exp & 1) res = mul(res, base_m);
+            base_m = mul(base_m, base_m);
+            exp >>= 1;
+        }
+        return res;
+    }
 };
 
-template <typename Mont, typename UInt>
-static inline UInt pow_mont(const Mont &M, UInt base_m, u64 exp) {
-    UInt res = M.one;
-    while (exp > 0) {
-        if (exp & 1) res = M.mul(res, base_m);
-        base_m = M.mul(base_m, base_m);
-        exp >>= 1;
-    }
-    return res;
-}
-
-// Bounded Pollard p-1 probe. Repeating the block covers higher powers
-// of the small primes without constructing a large exponent.
-template <typename Mont>
-static u128 quick_p_minus_one(const Mont &M) {
-    constexpr u64 block = 8ULL * 9 * 5 * 7 * 11 * 13 * 17 * 19 * 23 * 29 * 31 * 37 * 41 * 43 * 47;
-    auto x = M.add(M.one, M.one);
-    for (int pass = 0; pass < 6; ++pass) {
-        x = pow_mont(M, x, block);
-        // The Montgomery radix is coprime to odd n, so it cancels in the GCD.
-        u128 g = gcd_u128(M.sub(x, M.one), M.n);
-        if (g != 1) return g == M.n ? 0 : g;
-    }
-    return 0;
-}
-
-static u128 quick_fermat(u128 n, u128 a, int max_steps) {
+static u128 quick_fermat(u128 n, int max_steps) {
+    u128 a = isqrt_u128(n);
+    if (a * a == n) return a;
+    a += 1;
     u128 b2 = a * a - n;
     for (int i = 0; i < max_steps; ++i) {
         u128 b = isqrt_u128(b2);
@@ -292,9 +283,7 @@ static u64 squfof_single(u64 n, u64 k, std::atomic<bool> *stop_flag) {
                             if (g > 1 && g < n) return g;
                             break;
                         }
-                        Pr = Pr_next;
-                        Qr0 = Qr1;
-                        Qr1 = Qr2;
+                        Pr = Pr_next; Qr0 = Qr1; Qr1 = Qr2;
                     }
                 }
             }
@@ -452,7 +441,7 @@ static u64 brent_mont64(u64 n, u64 start_c, u64 stride, std::atomic<bool> *stop_
                 for (u64 i = 0; i < steps; ++i) {
                     y = M.add(M.mul(y, y), c);
                     u64 d = abs_diff_u64(x, y);
-                    q = M.mul(q, d);
+                    if (d != 0) q = M.mul(q, d);
                 }
                 g = gcd_u64(q, n);
                 k += steps;
@@ -496,7 +485,7 @@ static u128 brent_mont128(u128 n, u64 start_c, u64 stride, std::atomic<bool> *st
                 for (u64 i = 0; i < steps; ++i) {
                     y = M.add(M.mul(y, y), c);
                     u128 d = abs_diff_u128(x, y);
-                    q = M.mul(q, d);
+                    if (d != 0) q = M.mul(q, d);
                 }
                 g = gcd_u128(q, n);
                 k += steps;
@@ -544,7 +533,6 @@ static u64 tonelli_shanks_u64(u64 n_mod_p, u64 p) {
     return r;
 }
 
-// Knuth-Schroeppel multiplier selection: maximizes small-prime residue density
 static u64 choose_knuth_schroeppel_k(u128 n) {
     static constexpr u64 candidates[] = {1, 3, 5, 7, 11, 13, 15, 17, 19, 21, 23, 29, 31, 33, 35, 37};
     static constexpr u64 test_primes[] = {3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73};
@@ -567,16 +555,31 @@ static u64 choose_knuth_schroeppel_k(u128 n) {
                 score += 2.0 * std::log(static_cast<double>(p)) / static_cast<double>(p - 1);
             }
         }
-        if (score > best_score) {
-            best_score = score;
-            best_k = k;
-        }
+        if (score > best_score) { best_score = score; best_k = k; }
     }
     return best_k;
 }
 
+// Fast branchless 4x-unrolled sieve helper (zero overflow with log2_x1 + base_val <= 208)
+static inline void sieve_add_unrolled(uint8_t * __restrict sieve, size_t len, size_t off, size_t p, uint8_t log1) {
+    size_t i = off;
+    size_t p4 = p << 2;
+    size_t limit = (len > p4) ? (len - p4) : 0;
+    while (i < limit) {
+        sieve[i] += log1;
+        sieve[i + p] += log1;
+        sieve[i + (p << 1)] += log1;
+        sieve[i + p + (p << 1)] += log1;
+        i += p4;
+    }
+    while (i < len) {
+        sieve[i] += log1;
+        i += p;
+    }
+}
+
 // ============================================================================
-// Multi-Core 1-LP Single-Polynomial Quadratic Sieve
+// Multi-Core 1-LP Single-Polynomial Quadratic Sieve (with SWAR 0x80 scan)
 // ============================================================================
 static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bool> *external_stop) {
     u128 root = isqrt_u128(n);
@@ -594,7 +597,7 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
         if (is_prime[p])
             for (int m = p * p; m <= bound; m += p) is_prime[m] = 0;
 
-    struct FBPrime { u64 p, r1, r2; uint8_t log4; };
+    struct FBPrime { u64 p, r1, r2; uint8_t log1; };
     std::vector<FBPrime> fb;
     fb.reserve(bound / 6);
 
@@ -603,12 +606,12 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
         u64 rem = static_cast<u64>(n % static_cast<u64>(p));
         if (rem == 0 && static_cast<u128>(p) < n) return static_cast<u128>(p);
         if (p == 2) {
-            fb.push_back({2, 1, UINT64_MAX, 4});
+            fb.push_back({2, 1, UINT64_MAX, 1});
         } else {
             u64 r = tonelli_shanks_u64(rem, static_cast<u64>(p));
             if (r != UINT64_MAX) {
-                uint8_t l4 = static_cast<uint8_t>(std::max(1.0, std::round(std::log2(static_cast<double>(p)) * 4.0)));
-                fb.push_back({static_cast<u64>(p), r, (r == 0 ? UINT64_MAX : static_cast<u64>(p) - r), l4});
+                uint8_t l1 = static_cast<uint8_t>(std::max(1.0, std::round(std::log2(static_cast<double>(p)))));
+                fb.push_back({static_cast<u64>(p), r, (r == 0 ? UINT64_MAX : static_cast<u64>(p) - r), l1});
             }
         }
     }
@@ -694,7 +697,7 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
             u128 y_prod_m = lp_prod_m;
             for (size_t j = 0; j < fb_len; ++j)
                 if (total_exp[j] >= 2)
-                    y_prod_m = M.mul(y_prod_m, pow_mont(M, M.to_mont(fb[j].p), total_exp[j] >> 1));
+                    y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
 
             u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
             u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), n);
@@ -705,99 +708,103 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
     };
 
     constexpr size_t BLOCK_SIZE = 32768;
-    const double tol_log4 = std::max(72.0, std::log2(static_cast<double>(lp_bound)) * 4.0 + 36.0);
+    const double tol_log1 = std::max(18.0, std::log2(static_cast<double>(lp_bound)) + 9.0);
     unsigned int workers = std::max(1u, num_threads);
     std::vector<std::thread> threads;
     threads.reserve(workers);
 
     for (unsigned int t = 0; t < workers; ++t) {
         threads.emplace_back([&]() {
-            std::vector<uint8_t> sieve(BLOCK_SIZE);
+            alignas(64) std::vector<uint8_t> sieve(BLOCK_SIZE);
             while (!is_stopped()) {
                 u64 blk = next_block.fetch_add(1, std::memory_order_relaxed);
                 if (blk >= 6000) break;
                 u64 start = 1 + blk * BLOCK_SIZE;
 
-                std::fill(sieve.begin(), sieve.end(), 0);
+                u128 mid_x = root + start + (BLOCK_SIZE >> 1);
+                u128 mid_q = mid_x * mid_x - n;
+                int target = static_cast<int>(std::log2(std::max(static_cast<double>(mid_q), 2.0)) - tol_log1);
+                uint8_t base_val = (target <= 0) ? 128 : (target >= 120 ? 8 : static_cast<uint8_t>(128 - target));
+                std::memset(sieve.data(), base_val, BLOCK_SIZE);
+
                 for (size_t j = sieve_start_idx; j < fb_len; ++j) {
                     const auto &fp = fb[j];
                     u64 base_mod = static_cast<u64>((root + start) % fp.p);
                     u64 off1 = (fp.r1 >= base_mod) ? (fp.r1 - base_mod) : (fp.r1 + fp.p - base_mod);
-                    for (size_t i = off1; i < BLOCK_SIZE; i += fp.p) {
-                        uint16_t v = sieve[i] + fp.log4;
-                        sieve[i] = v > 255 ? 255 : static_cast<uint8_t>(v);
-                    }
+                    sieve_add_unrolled(sieve.data(), BLOCK_SIZE, off1, fp.p, fp.log1);
                     if (fp.r2 != UINT64_MAX && fp.r2 != fp.r1) {
                         u64 off2 = (fp.r2 >= base_mod) ? (fp.r2 - base_mod) : (fp.r2 + fp.p - base_mod);
-                        for (size_t i = off2; i < BLOCK_SIZE; i += fp.p) {
-                            uint16_t v = sieve[i] + fp.log4;
-                            sieve[i] = v > 255 ? 255 : static_cast<uint8_t>(v);
-                        }
+                        sieve_add_unrolled(sieve.data(), BLOCK_SIZE, off2, fp.p, fp.log1);
                     }
                 }
 
-                u128 mid_x = root + start + (BLOCK_SIZE >> 1);
-                u128 mid_q = mid_x * mid_x - n;
-                double target = std::log2(std::max(static_cast<double>(mid_q), 2.0)) * 4.0 - tol_log4;
-                uint8_t thresh = target <= 0 ? 0 : (target >= 255 ? 255 : static_cast<uint8_t>(target));
-
-                for (size_t i = 0; i < BLOCK_SIZE; ++i) {
-                    if (sieve[i] < thresh) continue;
+                // SWAR 8-byte-at-a-time high-bit (0x80) scan!
+                const u64 *words = reinterpret_cast<const u64 *>(sieve.data());
+                constexpr size_t n_words = BLOCK_SIZE / 8;
+                for (size_t w = 0; w < n_words; ++w) {
+                    u64 hit = words[w] & 0x8080808080808080ULL;
+                    if (hit == 0) continue;
                     if (is_stopped()) return;
 
-                    u128 x_val = root + start + i;
-                    u128 rem = x_val * x_val - n;
-                    if (rem == 0) continue;
+                    while (hit) {
+                        int b_idx = std::countr_zero(hit) >> 3;
+                        hit &= hit - 1;
+                        size_t i = (w << 3) + static_cast<size_t>(b_idx);
 
-                    std::vector<std::pair<uint32_t, uint16_t>> exps;
-                    int tz = ctz_u128(rem);
-                    if (tz > 0) { rem >>= tz; exps.emplace_back(0, static_cast<uint16_t>(tz)); }
+                        u128 x_val = root + start + i;
+                        u128 rem = x_val * x_val - n;
+                        if (rem == 0) continue;
 
-                    size_t j = 1;
-                    while (j < fb_len && (rem >> 64) != 0) {
-                        u64 p = fb[j].p;
-                        if (rem % p == 0) {
-                            uint16_t cnt = 0;
-                            do { rem /= p; ++cnt; } while (rem % p == 0);
-                            exps.emplace_back(static_cast<uint32_t>(j), cnt);
-                        }
-                        ++j;
-                    }
-                    if ((rem >> 64) == 0) {
-                        u64 rem64 = static_cast<u64>(rem);
-                        for (; j < fb_len && rem64 > 1; ++j) {
+                        std::vector<std::pair<uint32_t, uint16_t>> exps;
+                        int tz = ctz_u128(rem);
+                        if (tz > 0) { rem >>= tz; exps.emplace_back(0, static_cast<uint16_t>(tz)); }
+
+                        size_t j = 1;
+                        while (j < fb_len && (rem >> 64) != 0) {
                             u64 p = fb[j].p;
-                            if (rem64 % p == 0) {
+                            if (rem % p == 0) {
                                 uint16_t cnt = 0;
-                                do { rem64 /= p; ++cnt; } while (rem64 % p == 0);
+                                do { rem /= p; ++cnt; } while (rem % p == 0);
                                 exps.emplace_back(static_cast<uint32_t>(j), cnt);
                             }
+                            ++j;
                         }
-                        rem = rem64;
-                    }
-
-                    if (rem == 1) {
-                        std::lock_guard<std::mutex> lk(mtx);
-                        if (!is_stopped()) insert_full_relation(M.to_mont(x_val % n), 1, std::move(exps));
-                    } else if (rem <= lp_bound) {
-                        u64 L = static_cast<u64>(rem);
-                        u128 xm = M.to_mont(x_val % n);
-                        std::lock_guard<std::mutex> lk(mtx);
-                        if (is_stopped()) return;
-                        auto it = partials.find(L);
-                        if (it == partials.end()) {
-                            partials.emplace(L, Relation{xm, L, std::move(exps)});
-                        } else {
-                            u128 comb_xm = M.mul(xm, it->second.x_mont);
-                            std::vector<std::pair<uint32_t, uint16_t>> merged = it->second.exps;
-                            for (const auto &[idx_j, cnt] : exps) {
-                                bool found_e = false;
-                                for (auto &m_pair : merged) {
-                                    if (m_pair.first == idx_j) { m_pair.second += cnt; found_e = true; break; }
+                        if ((rem >> 64) == 0) {
+                            u64 rem64 = static_cast<u64>(rem);
+                            for (; j < fb_len && rem64 > 1; ++j) {
+                                u64 p = fb[j].p;
+                                if (rem64 % p == 0) {
+                                    uint16_t cnt = 0;
+                                    do { rem64 /= p; ++cnt; } while (rem64 % p == 0);
+                                    exps.emplace_back(static_cast<uint32_t>(j), cnt);
                                 }
-                                if (!found_e) merged.emplace_back(idx_j, cnt);
                             }
-                            insert_full_relation(comb_xm, L, std::move(merged));
+                            rem = rem64;
+                        }
+
+                        if (rem == 1) {
+                            std::lock_guard<std::mutex> lk(mtx);
+                            if (!is_stopped()) insert_full_relation(M.to_mont(x_val % n), 1, std::move(exps));
+                        } else if (rem <= lp_bound) {
+                            u64 L = static_cast<u64>(rem);
+                            u128 xm = M.to_mont(x_val % n);
+                            std::lock_guard<std::mutex> lk(mtx);
+                            if (is_stopped()) return;
+                            auto it = partials.find(L);
+                            if (it == partials.end()) {
+                                partials.emplace(L, Relation{xm, L, std::move(exps)});
+                            } else {
+                                u128 comb_xm = M.mul(xm, it->second.x_mont);
+                                std::vector<std::pair<uint32_t, uint16_t>> merged = it->second.exps;
+                                for (const auto &[idx_j, cnt] : exps) {
+                                    bool found_e = false;
+                                    for (auto &m_pair : merged) {
+                                        if (m_pair.first == idx_j) { m_pair.second += cnt; found_e = true; break; }
+                                    }
+                                    if (!found_e) merged.emplace_back(idx_j, cnt);
+                                }
+                                insert_full_relation(comb_xm, L, std::move(merged));
+                            }
                         }
                     }
                 }
@@ -810,42 +817,34 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
 }
 
 // ============================================================================
-// Multi-Core 1-LP Multiple Polynomial Quadratic Sieve (MPQS) + Knuth-Schroeppel
-// Q_A(x) = (A*x + B)^2 - kN = q^2 * (A*x^2 + 2*B*x + C), x in [-M, M]
+// Multi-Core 1-LP MPQS (A = q^2) with SWAR 0x80 scan
 // ============================================================================
 static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *external_stop) {
     u128 root_orig = isqrt_u128(orig_n);
     if (root_orig * root_orig == orig_n) return root_orig;
 
-    // Knuth-Schroeppel multiplier k*N
     u64 ks_k = choose_knuth_schroeppel_k(orig_n);
     u128 kn = orig_n * static_cast<u128>(ks_k);
-    if (kn >= (static_cast<u128>(1) << 122)) {
-        ks_k = 1;
-        kn = orig_n;
-    }
+    if (kn >= (static_cast<u128>(1) << 122)) { ks_k = 1; kn = orig_n; }
 
     int bits = (kn >> 64) ? (128 - std::countl_zero(static_cast<u64>(kn >> 64)))
                           : (64 - std::countl_zero(static_cast<u64>(kn)));
     double ln_n = std::log(static_cast<double>(kn));
     double ln_ln_n = std::max(1.0, std::log(std::max(ln_n, 2.0)));
-    // Keep the factor base small: each candidate is trial-divided over it
-    // and each additional prime also widens the elimination matrix.
-    double L = std::exp(0.5 * std::sqrt(ln_n * ln_ln_n));
-    int bound = std::clamp(static_cast<int>(L * 0.18), 150, 38000);
+    double L = std::exp(std::sqrt(ln_n * ln_ln_n));
+    int bound = std::clamp(static_cast<int>(std::pow(L, 0.70710678) * 0.85), 80, 38000);
     const u64 lp_bound = static_cast<u64>(bound) * 64ULL;
 
     const i64 M_half = (bits <= 44) ? 2048 : ((bits <= 68) ? 8192 : 16384);
-    const size_t SIEVE_LEN = static_cast<size_t>(2 * M_half + 1);
+    const size_t SIEVE_LEN = static_cast<size_t>(2 * M_half); // multiple of 8 for SWAR!
 
-    // Build factor base for kN (index 0 = sign -1, indices 1..fb_len = primes)
     std::vector<uint8_t> is_prime(bound + 1, 1);
     is_prime[0] = is_prime[1] = 0;
     for (int p = 2; p * p <= bound; ++p)
         if (is_prime[p])
             for (int m = p * p; m <= bound; m += p) is_prime[m] = 0;
 
-    struct FBPrime { u64 p, r1, r2; uint8_t log4; };
+    struct FBPrime { u64 p, r1, r2; uint8_t log1; };
     std::vector<FBPrime> fb;
     fb.reserve(bound / 6);
 
@@ -855,33 +854,30 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
         if (g_orig == 0 && static_cast<u128>(p) < orig_n) return static_cast<u128>(p);
         u64 rem = static_cast<u64>(kn % static_cast<u64>(p));
         if (p == 2) {
-            fb.push_back({2, 1, UINT64_MAX, 4});
+            fb.push_back({2, 1, UINT64_MAX, 1});
         } else {
             u64 r = tonelli_shanks_u64(rem, static_cast<u64>(p));
             if (r != UINT64_MAX) {
-                uint8_t l4 = static_cast<uint8_t>(std::max(1.0, std::round(std::log2(static_cast<double>(p)) * 4.0)));
-                fb.push_back({static_cast<u64>(p), r, (r == 0 ? UINT64_MAX : static_cast<u64>(p) - r), l4});
+                uint8_t l1 = static_cast<uint8_t>(std::max(1.0, std::round(std::log2(static_cast<double>(p)))));
+                fb.push_back({static_cast<u64>(p), r, (r == 0 ? UINT64_MAX : static_cast<u64>(p) - r), l1});
             }
         }
     }
 
     const size_t fb_len = fb.size();
     if (fb_len == 0) return 0;
-    const size_t num_cols = fb_len + 1; // col 0 is sign (-1)
+    const size_t num_cols = fb_len + 1;
     const size_t p_words = (num_cols + 63) / 64;
-
     size_t sieve_start_idx = 0;
     while (sieve_start_idx < fb_len && fb[sieve_start_idx].p < 19) ++sieve_start_idx;
 
-    // Optimal prime q ~ sqrt(sqrt(2*kN) / M_half)
     double target_A = std::sqrt(2.0 * static_cast<double>(kn)) / static_cast<double>(M_half);
     u64 start_q = std::max<u64>(static_cast<u64>(bound) + 2, static_cast<u64>(std::sqrt(std::max(target_A, 49.0))));
     if ((start_q & 1) == 0) ++start_q;
 
     struct Relation {
-        u128 x_mont;   // (A*x + B) mod orig_n in Mont128
-        u128 rhs_mont; // (q * lp) mod orig_n in Mont128
-        std::vector<std::pair<uint32_t, uint16_t>> exps; // col 0 = sign, col j+1 = fb[j]
+        u128 x_mont, rhs_mont;
+        std::vector<std::pair<uint32_t, uint16_t>> exps;
     };
 
     const Mont128 M(orig_n);
@@ -946,15 +942,14 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
                     size_t r_idx = (cw << 6) + static_cast<size_t>(b);
                     x_prod_m = M.mul(x_prod_m, relations[r_idx].x_mont);
                     y_prod_m = M.mul(y_prod_m, relations[r_idx].rhs_mont);
-                    for (const auto &[col, cnt] : relations[r_idx].exps) {
+                    for (const auto &[col, cnt] : relations[r_idx].exps)
                         if (col >= 1) total_exp[col - 1] += cnt;
-                    }
                     mask &= mask - 1;
                 }
             }
             for (size_t j = 0; j < fb_len; ++j)
                 if (total_exp[j] >= 2)
-                    y_prod_m = M.mul(y_prod_m, pow_mont(M, M.to_mont(fb[j].p), total_exp[j] >> 1));
+                    y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
 
             u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
             u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), orig_n);
@@ -964,24 +959,25 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
         }
     };
 
-    const double tol_log4 = std::max(72.0, std::log2(static_cast<double>(lp_bound)) * 4.0 + 36.0);
+    const double tol_log1 = std::max(18.0, std::log2(static_cast<double>(lp_bound)) + 9.0);
+    double typical_R = static_cast<double>(M_half) * std::sqrt(0.5 * static_cast<double>(kn));
+    int target = static_cast<int>(std::log2(std::max(typical_R, 2.0)) - tol_log1);
+    const uint8_t base_val = (target <= 0) ? 128 : (target >= 120 ? 8 : static_cast<uint8_t>(128 - target));
+
     unsigned int workers = std::max(1u, num_threads);
     std::vector<std::thread> threads;
     threads.reserve(workers);
 
     for (unsigned int t = 0; t < workers; ++t) {
         threads.emplace_back([&]() {
-            std::vector<uint8_t> sieve(SIEVE_LEN);
+            alignas(64) std::vector<uint8_t> sieve(SIEVE_LEN);
             while (!is_stopped()) {
-                // Find next prime q with (kN / q) == 1
-                u64 q = 0;
-                u64 b0 = 0;
+                u64 q = 0, b0 = 0;
                 while (!is_stopped()) {
                     u64 cand = next_q_cand.fetch_add(2, std::memory_order_relaxed);
                     if (cand > start_q + 2000000ULL) return;
                     if (!is_prime_u64(cand)) continue;
-                    u64 g_chk = static_cast<u64>(orig_n % cand);
-                    if (g_chk == 0 && static_cast<u128>(cand) < orig_n) {
+                    if (orig_n % cand == 0 && static_cast<u128>(cand) < orig_n) {
                         std::lock_guard<std::mutex> lk(mtx);
                         found_factor = cand;
                         local_found.store(true, std::memory_order_release);
@@ -990,30 +986,21 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
                     u64 kn_mod_q = static_cast<u64>(kn % cand);
                     if (kn_mod_q == 0) continue;
                     u64 r = tonelli_shanks_u64(kn_mod_q, cand);
-                    if (r != UINT64_MAX && r != 0) {
-                        q = cand;
-                        b0 = r;
-                        break;
-                    }
+                    if (r != UINT64_MAX && r != 0) { q = cand; b0 = r; break; }
                 }
                 if (q == 0 || is_stopped()) break;
 
-                // Hensel lift b0 to B mod q^2: B^2 == kN (mod q^2)
                 u128 A = static_cast<u128>(q) * q;
-                u128 diff = (kn >= static_cast<u128>(b0) * b0)
-                                ? (kn - static_cast<u128>(b0) * b0)
-                                : 0;
+                u128 diff = (kn >= static_cast<u128>(b0) * b0) ? (kn - static_cast<u128>(b0) * b0) : 0;
                 u64 t_q = static_cast<u64>((diff / q) % q);
                 u64 inv_2b0 = powmod_u64((2ULL * b0) % q, q - 2, q);
                 u64 h = static_cast<u64>((static_cast<u128>(t_q) * inv_2b0) % q);
                 u128 B = static_cast<u128>(b0) + static_cast<u128>(q) * h;
 
-                // Verify B^2 == kN (mod A)
                 i128 b2_minus_kn = static_cast<i128>(B) * static_cast<i128>(B) - static_cast<i128>(kn);
                 if (b2_minus_kn % static_cast<i128>(A) != 0) continue;
 
-                // Sieve x in [-M_half, +M_half], index i = x + M_half in [0, SIEVE_LEN)
-                std::fill(sieve.begin(), sieve.end(), 0);
+                std::memset(sieve.data(), base_val, SIEVE_LEN);
                 for (size_t j = sieve_start_idx; j < fb_len; ++j) {
                     const auto &fp = fb[j];
                     u64 p = fp.p;
@@ -1024,98 +1011,491 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
 
                     u64 s1 = static_cast<u64>((static_cast<u128>((fp.r1 + p - b_mod) % p) * a_inv) % p);
                     u64 off1 = (s1 + static_cast<u64>(M_half % static_cast<i64>(p))) % p;
-                    for (size_t i = off1; i < SIEVE_LEN; i += p) {
-                        uint16_t v = sieve[i] + fp.log4;
-                        sieve[i] = v > 255 ? 255 : static_cast<uint8_t>(v);
-                    }
+                    sieve_add_unrolled(sieve.data(), SIEVE_LEN, off1, p, fp.log1);
                     if (fp.r2 != UINT64_MAX && fp.r2 != fp.r1) {
                         u64 s2 = static_cast<u64>((static_cast<u128>((fp.r2 + p - b_mod) % p) * a_inv) % p);
                         u64 off2 = (s2 + static_cast<u64>(M_half % static_cast<i64>(p))) % p;
-                        for (size_t i = off2; i < SIEVE_LEN; i += p) {
-                            uint16_t v = sieve[i] + fp.log4;
-                            sieve[i] = v > 255 ? 255 : static_cast<uint8_t>(v);
-                        }
+                        sieve_add_unrolled(sieve.data(), SIEVE_LEN, off2, p, fp.log1);
                     }
                 }
 
-                // Typical |R(x)| ~ M_half * sqrt(kN / 2)
-                double typical_R = static_cast<double>(M_half) * std::sqrt(0.5 * static_cast<double>(kn));
-                double target = std::log2(std::max(typical_R, 2.0)) * 4.0 - tol_log4;
-                uint8_t thresh = target <= 0 ? 0 : (target >= 255 ? 255 : static_cast<uint8_t>(target));
-
                 const u128 q_mont = M.to_mont(q);
+                const u64 *words = reinterpret_cast<const u64 *>(sieve.data());
+                const size_t n_words = SIEVE_LEN / 8;
 
-                for (size_t i = 0; i < SIEVE_LEN; ++i) {
-                    if (sieve[i] < thresh) continue;
+                for (size_t w = 0; w < n_words; ++w) {
+                    u64 hit = words[w] & 0x8080808080808080ULL;
+                    if (hit == 0) continue;
                     if (is_stopped()) return;
 
-                    i64 x = static_cast<i64>(i) - M_half;
-                    i128 ax_plus_b = static_cast<i128>(A) * x + static_cast<i128>(B);
-                    i128 q_full = ax_plus_b * ax_plus_b - static_cast<i128>(kn);
-                    i128 r_signed = q_full / static_cast<i128>(A);
-                    if (r_signed == 0) continue;
+                    while (hit) {
+                        int b_idx = std::countr_zero(hit) >> 3;
+                        hit &= hit - 1;
+                        size_t i = (w << 3) + static_cast<size_t>(b_idx);
 
-                    bool is_neg = (r_signed < 0);
-                    u128 rem = is_neg ? static_cast<u128>(-r_signed) : static_cast<u128>(r_signed);
+                        i64 x = static_cast<i64>(i) - M_half;
+                        i128 ax_plus_b = static_cast<i128>(A) * x + static_cast<i128>(B);
+                        i128 q_full = ax_plus_b * ax_plus_b - static_cast<i128>(kn);
+                        i128 r_signed = q_full / static_cast<i128>(A);
+                        if (r_signed == 0) continue;
 
-                    std::vector<std::pair<uint32_t, uint16_t>> exps;
-                    if (is_neg) exps.emplace_back(0, 1);
+                        bool is_neg = (r_signed < 0);
+                        u128 rem = is_neg ? static_cast<u128>(-r_signed) : static_cast<u128>(r_signed);
 
-                    // Fast power-of-2 strip (col 1 = fb[0] = 2)
-                    int tz = ctz_u128(rem);
-                    if (tz > 0) { rem >>= tz; exps.emplace_back(1, static_cast<uint16_t>(tz)); }
+                        std::vector<std::pair<uint32_t, uint16_t>> exps;
+                        if (is_neg) exps.emplace_back(0, 1);
+                        int tz = ctz_u128(rem);
+                        if (tz > 0) { rem >>= tz; exps.emplace_back(1, static_cast<uint16_t>(tz)); }
 
-                    size_t j = 1;
-                    while (j < fb_len && (rem >> 64) != 0) {
-                        u64 p = fb[j].p;
-                        if (rem % p == 0) {
-                            uint16_t cnt = 0;
-                            do { rem /= p; ++cnt; } while (rem % p == 0);
-                            exps.emplace_back(static_cast<uint32_t>(j + 1), cnt);
-                        }
-                        ++j;
-                    }
-                    if ((rem >> 64) == 0) {
-                        u64 rem64 = static_cast<u64>(rem);
-                        for (; j < fb_len && rem64 > 1; ++j) {
+                        size_t j = 1;
+                        while (j < fb_len && (rem >> 64) != 0) {
                             u64 p = fb[j].p;
-                            if (rem64 % p == 0) {
+                            if (rem % p == 0) {
                                 uint16_t cnt = 0;
-                                do { rem64 /= p; ++cnt; } while (rem64 % p == 0);
+                                do { rem /= p; ++cnt; } while (rem % p == 0);
                                 exps.emplace_back(static_cast<uint32_t>(j + 1), cnt);
                             }
+                            ++j;
                         }
-                        rem = rem64;
+                        if ((rem >> 64) == 0) {
+                            u64 rem64 = static_cast<u64>(rem);
+                            for (; j < fb_len && rem64 > 1; ++j) {
+                                u64 p = fb[j].p;
+                                if (rem64 % p == 0) {
+                                    uint16_t cnt = 0;
+                                    do { rem64 /= p; ++cnt; } while (rem64 % p == 0);
+                                    exps.emplace_back(static_cast<uint32_t>(j + 1), cnt);
+                                }
+                            }
+                            rem = rem64;
+                        }
+
+                        if (rem == 1 || rem <= lp_bound) {
+                            u128 x_mod_n = (ax_plus_b >= 0)
+                                               ? (static_cast<u128>(ax_plus_b) % orig_n)
+                                               : ((orig_n - (static_cast<u128>(-ax_plus_b) % orig_n)) % orig_n);
+                            u128 xm = M.to_mont(x_mod_n);
+
+                            if (rem == 1) {
+                                std::lock_guard<std::mutex> lk(mtx);
+                                if (!is_stopped()) insert_full_relation(xm, q_mont, std::move(exps));
+                            } else {
+                                u64 L = static_cast<u64>(rem);
+                                std::lock_guard<std::mutex> lk(mtx);
+                                if (is_stopped()) return;
+                                auto it = partials.find(L);
+                                if (it == partials.end()) {
+                                    partials.emplace(L, Relation{xm, q_mont, std::move(exps)});
+                                } else {
+                                    u128 comb_xm = M.mul(xm, it->second.x_mont);
+                                    u128 comb_rhs = M.mul(M.mul(q_mont, it->second.rhs_mont), M.to_mont(L));
+                                    std::vector<std::pair<uint32_t, uint16_t>> merged = it->second.exps;
+                                    for (const auto &[col, cnt] : exps) {
+                                        bool found_e = false;
+                                        for (auto &m_pair : merged) {
+                                            if (m_pair.first == col) { m_pair.second += cnt; found_e = true; break; }
+                                        }
+                                        if (!found_e) merged.emplace_back(col, cnt);
+                                    }
+                                    insert_full_relation(comb_xm, comb_rhs, std::move(merged));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    for (auto &th : threads) th.join();
+    return found_factor;
+}
+
+// ============================================================================
+// TRUE Self-Initializing Quadratic Sieve (SIQS) with Gray-Code Switching
+// A = q_0 * q_1 * ... * q_{s-1} from FB -> 2^(s-1) polynomials per A
+// Zero powmods, zero divisions on polynomial switch! + SWAR 0x80 scanner!
+// ============================================================================
+static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *external_stop) {
+    u128 root_orig = isqrt_u128(orig_n);
+    if (root_orig * root_orig == orig_n) return root_orig;
+
+    u64 ks_k = choose_knuth_schroeppel_k(orig_n);
+    u128 kn = orig_n * static_cast<u128>(ks_k);
+    if (kn >= (static_cast<u128>(1) << 122)) { ks_k = 1; kn = orig_n; }
+
+    int bits = (kn >> 64) ? (128 - std::countl_zero(static_cast<u64>(kn >> 64)))
+                          : (64 - std::countl_zero(static_cast<u64>(kn)));
+    double ln_n = std::log(static_cast<double>(kn));
+    double ln_ln_n = std::max(1.0, std::log(std::max(ln_n, 2.0)));
+    double L = std::exp(std::sqrt(ln_n * ln_ln_n));
+    int bound = std::clamp(static_cast<int>(std::pow(L, 0.70710678) * 0.85), 90, 42000);
+    const u64 lp_bound = static_cast<u64>(bound) * 64ULL;
+
+    const i64 M_half = (bits <= 48) ? 2048 : ((bits <= 72) ? 8192 : 16384);
+    const size_t SIEVE_LEN = static_cast<size_t>(2 * M_half);
+
+    std::vector<uint8_t> is_prime(bound + 1, 1);
+    is_prime[0] = is_prime[1] = 0;
+    for (int p = 2; p * p <= bound; ++p)
+        if (is_prime[p])
+            for (int m = p * p; m <= bound; m += p) is_prime[m] = 0;
+
+    struct FBPrime { u64 p, r1, r2; uint8_t log1; };
+    std::vector<FBPrime> fb;
+    fb.reserve(bound / 6);
+
+    for (int p = 2; p <= bound; ++p) {
+        if (!is_prime[p]) continue;
+        if (orig_n % static_cast<u64>(p) == 0 && static_cast<u128>(p) < orig_n) return static_cast<u128>(p);
+        u64 rem = static_cast<u64>(kn % static_cast<u64>(p));
+        if (p == 2) {
+            fb.push_back({2, 1, UINT64_MAX, 1});
+        } else {
+            u64 r = tonelli_shanks_u64(rem, static_cast<u64>(p));
+            if (r != UINT64_MAX && r != 0) {
+                uint8_t l1 = static_cast<uint8_t>(std::max(1.0, std::round(std::log2(static_cast<double>(p)))));
+                fb.push_back({static_cast<u64>(p), r, static_cast<u64>(p) - r, l1});
+            }
+        }
+    }
+
+    const size_t fb_len = fb.size();
+    if (fb_len < 12) return cpp_mpqs(orig_n, num_threads, external_stop);
+
+    const size_t num_cols = fb_len + 1; // col 0 = sign (-1), col j+1 = fb[j]
+    const size_t p_words = (num_cols + 63) / 64;
+    size_t sieve_start_idx = 0;
+    while (sieve_start_idx < fb_len && fb[sieve_start_idx].p < 19) ++sieve_start_idx;
+
+    // Choose s (number of primes in A) so A ~ sqrt(2*kN) / M_half
+    double target_A = std::sqrt(2.0 * static_cast<double>(kn)) / static_cast<double>(M_half);
+    int s = (bits <= 52) ? 2 : ((bits <= 76) ? 3 : ((bits <= 96) ? 4 : 5));
+    double q_ideal = std::pow(std::max(target_A, 25.0), 1.0 / static_cast<double>(s));
+
+    // Find window of FB indices around q_ideal
+    size_t mid_idx = 1;
+    while (mid_idx + 1 < fb_len && static_cast<double>(fb[mid_idx].p) < q_ideal) ++mid_idx;
+    size_t win_lo = (mid_idx > 12) ? (mid_idx - 12) : 1;
+    size_t win_hi = std::min(fb_len - 1, mid_idx + 24);
+    if (win_hi - win_lo + 1 < static_cast<size_t>(s + 2)) {
+        win_lo = 1;
+        win_hi = fb_len - 1;
+    }
+
+    struct Relation {
+        u128 x_mont, lp_mont;
+        std::vector<std::pair<uint32_t, uint16_t>> exps;
+    };
+
+    const Mont128 M(orig_n);
+    std::mutex mtx;
+    std::vector<Relation> relations;
+    relations.reserve(num_cols + 64);
+    std::unordered_map<u64, Relation> partials;
+    std::vector<int> pivot_row(num_cols, -1);
+    std::vector<std::vector<u64>> basis_parity, basis_comb;
+
+    std::atomic<bool> local_found{false};
+    std::atomic<u64> poly_seed{1};
+    u128 found_factor = 0;
+
+    auto is_stopped = [&]() -> bool {
+        return local_found.load(std::memory_order_relaxed) ||
+               (external_stop && external_stop->load(std::memory_order_relaxed));
+    };
+
+    auto insert_full_relation = [&](u128 x_mont, u128 lp_mont, std::vector<std::pair<uint32_t, uint16_t>> &&exps) {
+        std::vector<u64> parity(p_words, 0);
+        for (const auto &[col, cnt] : exps)
+            if (cnt & 1) parity[col >> 6] |= (1ULL << (col & 63));
+
+        const size_t rel_idx = relations.size();
+        relations.push_back({x_mont, lp_mont, std::move(exps)});
+
+        const size_t c_words = (rel_idx + 64) / 64;
+        std::vector<u64> comb(c_words, 0);
+        comb[rel_idx >> 6] |= (1ULL << (rel_idx & 63));
+
+        bool dependent = true;
+        for (size_t w = p_words; w-- > 0;) {
+            while (parity[w] != 0) {
+                int bit = 63 - std::countl_zero(parity[w]);
+                size_t col = (w << 6) + static_cast<size_t>(bit);
+                if (pivot_row[col] != -1) {
+                    const int r_id = pivot_row[col];
+                    const auto &bp = basis_parity[r_id];
+                    for (size_t k = 0; k <= w; ++k) parity[k] ^= bp[k];
+                    const auto &bc = basis_comb[r_id];
+                    if (comb.size() < bc.size()) comb.resize(bc.size(), 0);
+                    for (size_t k = 0; k < bc.size(); ++k) comb[k] ^= bc[k];
+                } else {
+                    pivot_row[col] = static_cast<int>(basis_parity.size());
+                    basis_parity.push_back(std::move(parity));
+                    basis_comb.push_back(std::move(comb));
+                    dependent = false;
+                    break;
+                }
+            }
+            if (!dependent) break;
+        }
+
+        if (dependent) {
+            u128 x_prod_m = M.one, y_prod_m = M.one;
+            std::vector<uint32_t> total_exp(fb_len, 0);
+            for (size_t cw = 0; cw < comb.size(); ++cw) {
+                u64 mask = comb[cw];
+                while (mask) {
+                    int b = std::countr_zero(mask);
+                    size_t r_idx = (cw << 6) + static_cast<size_t>(b);
+                    x_prod_m = M.mul(x_prod_m, relations[r_idx].x_mont);
+                    y_prod_m = M.mul(y_prod_m, relations[r_idx].lp_mont);
+                    for (const auto &[col, cnt] : relations[r_idx].exps)
+                        if (col >= 1) total_exp[col - 1] += cnt;
+                    mask &= mask - 1;
+                }
+            }
+            for (size_t j = 0; j < fb_len; ++j)
+                if (total_exp[j] >= 2)
+                    y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
+
+            u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
+            u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), orig_n);
+            if (g1 > 1 && g1 < orig_n) { found_factor = g1; local_found.store(true, std::memory_order_release); return; }
+            u128 g2 = gcd_u128(M.add(x_val, y_val), orig_n);
+            if (g2 > 1 && g2 < orig_n) { found_factor = g2; local_found.store(true, std::memory_order_release); }
+        }
+    };
+
+    const double tol_log1 = std::max(18.0, std::log2(static_cast<double>(lp_bound)) + 9.0);
+    double typical_R = static_cast<double>(M_half) * std::sqrt(0.5 * static_cast<double>(kn));
+    int target = static_cast<int>(std::log2(std::max(typical_R, 2.0)) - tol_log1);
+    const uint8_t base_val = (target <= 0) ? 128 : (target >= 120 ? 8 : static_cast<uint8_t>(128 - target));
+
+    unsigned int workers = std::max(1u, num_threads);
+    std::vector<std::thread> threads;
+    threads.reserve(workers);
+
+    for (unsigned int t = 0; t < workers; ++t) {
+        threads.emplace_back([&]() {
+            alignas(64) std::vector<uint8_t> sieve(SIEVE_LEN);
+            std::vector<u64> sol1(fb_len), sol2(fb_len);
+            std::vector<uint8_t> is_in_A(fb_len, 0);
+            std::vector<std::vector<u64>> B_ainv2(std::max(1, s - 1), std::vector<u64>(fb_len, 0));
+
+            while (!is_stopped()) {
+                u64 seed = poly_seed.fetch_add(1, std::memory_order_relaxed);
+                if (seed > 100000ULL) break;
+
+                // Pick s distinct primes from [win_lo, win_hi] using xorshift
+                u64 rng = seed * 0x9E3779B97F4A7C15ULL + 0xBF58476D1CE4E5B9ULL;
+                auto next_r = [&]() -> u64 {
+                    rng ^= rng >> 12; rng ^= rng << 25; rng ^= rng >> 27;
+                    return rng * 0x2545F4914F6CDD1DULL;
+                };
+
+                std::vector<size_t> q_idx;
+                q_idx.reserve(s);
+                size_t win_sz = win_hi - win_lo + 1;
+                for (int tries = 0; tries < 64 && static_cast<int>(q_idx.size()) < s; ++tries) {
+                    size_t idx = win_lo + (next_r() % win_sz);
+                    if (std::find(q_idx.begin(), q_idx.end(), idx) == q_idx.end()) {
+                        q_idx.push_back(idx);
+                    }
+                }
+                if (static_cast<int>(q_idx.size()) < s) continue;
+
+                u128 A = 1;
+                bool overflow_A = false;
+                for (size_t idx : q_idx) {
+                    if (A > (static_cast<u128>(1) << 110) / fb[idx].p) { overflow_A = true; break; }
+                    A *= fb[idx].p;
+                }
+                if (overflow_A || A < 9) continue;
+
+                // Mark A's primes
+                std::fill(is_in_A.begin(), is_in_A.end(), 0);
+                for (size_t idx : q_idx) is_in_A[idx] = 1;
+
+                // Compute CRT components B_0 .. B_{s-1}
+                std::vector<i128> B_vec(s);
+                i128 B = 0;
+                for (int m = 0; m < s; ++m) {
+                    u64 q = fb[q_idx[m]].p;
+                    u128 A_m = A / q;
+                    u64 t_m = fb[q_idx[m]].r1;
+                    u64 inv = powmod_u64(static_cast<u64>(A_m % q), q - 2, q);
+                    u64 gamma = static_cast<u64>((static_cast<u128>(t_m) * inv) % q);
+                    if (gamma > (q >> 1)) gamma = q - gamma;
+                    B_vec[m] = static_cast<i128>(A_m) * static_cast<i128>(gamma);
+                    B += B_vec[m];
+                }
+
+                // ONE-TIME setup of sol1, sol2, and Gray-code delta table B_ainv2 for ALL 2^(s-1) polynomials!
+                for (size_t j = sieve_start_idx; j < fb_len; ++j) {
+                    if (is_in_A[j]) continue;
+                    u64 p = fb[j].p;
+                    u64 a_inv = powmod_u64(static_cast<u64>(A % p), p - 2, p);
+                    i128 b_rem_s = B % static_cast<i128>(p);
+                    u64 b_mod = static_cast<u64>(b_rem_s >= 0 ? b_rem_s : b_rem_s + static_cast<i128>(p));
+                    u64 m_mod = static_cast<u64>(M_half % static_cast<i64>(p));
+
+                    u64 r1_s = static_cast<u64>((static_cast<u128>((fb[j].r1 + p - b_mod) % p) * a_inv) % p);
+                    u64 r2_s = static_cast<u64>((static_cast<u128>((fb[j].r2 + p - b_mod) % p) * a_inv) % p);
+                    sol1[j] = (r1_s + m_mod) % p;
+                    sol2[j] = (r2_s + m_mod) % p;
+
+                    for (int v = 0; v < s - 1; ++v) {
+                        u64 bv_mod = static_cast<u64>(static_cast<u128>(B_vec[v + 1]) % p);
+                        B_ainv2[v][j] = static_cast<u64>((static_cast<u128>((2ULL * bv_mod) % p) * a_inv) % p);
+                    }
+                }
+
+                const u32_t num_polys = 1U << (s - 1);
+                for (u32_t poly = 0; poly < num_polys; ++poly) {
+                    if (is_stopped()) return;
+
+                    if (poly > 0) {
+                        // Gray-code O(1) polynomial switch: ZERO powmods, ZERO divisions!
+                        u32_t g_prev = (poly - 1) ^ ((poly - 1) >> 1);
+                        u32_t g_curr = poly ^ (poly >> 1);
+                        u32_t diff_bit = g_prev ^ g_curr;
+                        int v = std::countr_zero(diff_bit);
+                        bool add_delta = ((g_curr >> v) & 1U) != 0; // bit 0->1 means B -= 2*B_{v+1}, so sol += delta
+
+                        if (add_delta) {
+                            B -= 2 * B_vec[v + 1];
+                            const auto &delta = B_ainv2[v];
+                            for (size_t j = sieve_start_idx; j < fb_len; ++j) {
+                                if (is_in_A[j]) continue;
+                                u64 p = fb[j].p;
+                                u64 d = delta[j];
+                                u64 s1 = sol1[j] + d;
+                                sol1[j] = (s1 >= p) ? (s1 - p) : s1;
+                                u64 s2 = sol2[j] + d;
+                                sol2[j] = (s2 >= p) ? (s2 - p) : s2;
+                            }
+                        } else {
+                            B += 2 * B_vec[v + 1];
+                            const auto &delta = B_ainv2[v];
+                            for (size_t j = sieve_start_idx; j < fb_len; ++j) {
+                                if (is_in_A[j]) continue;
+                                u64 p = fb[j].p;
+                                u64 d = delta[j];
+                                sol1[j] = (sol1[j] >= d) ? (sol1[j] - d) : (sol1[j] + p - d);
+                                sol2[j] = (sol2[j] >= d) ? (sol2[j] - d) : (sol2[j] + p - d);
+                            }
+                        }
                     }
 
-                    if (rem == 1 || rem <= lp_bound) {
-                        u128 x_mod_n = (ax_plus_b >= 0)
-                                           ? (static_cast<u128>(ax_plus_b) % orig_n)
-                                           : ((orig_n - (static_cast<u128>(-ax_plus_b) % orig_n)) % orig_n);
-                        u128 xm = M.to_mont(x_mod_n);
+                    // Branchless unrolled L1-cache sieve!
+                    std::memset(sieve.data(), base_val, SIEVE_LEN);
+                    for (size_t j = sieve_start_idx; j < fb_len; ++j) {
+                        if (is_in_A[j]) continue;
+                        u64 p = fb[j].p;
+                        uint8_t l1 = fb[j].log1;
+                        sieve_add_unrolled(sieve.data(), SIEVE_LEN, sol1[j], p, l1);
+                        if (sol2[j] != sol1[j]) {
+                            sieve_add_unrolled(sieve.data(), SIEVE_LEN, sol2[j], p, l1);
+                        }
+                    }
 
-                        if (rem == 1) {
-                            std::lock_guard<std::mutex> lk(mtx);
-                            if (!is_stopped()) insert_full_relation(xm, q_mont, std::move(exps));
-                        } else {
-                            u64 L = static_cast<u64>(rem);
-                            std::lock_guard<std::mutex> lk(mtx);
-                            if (is_stopped()) return;
-                            auto it = partials.find(L);
-                            if (it == partials.end()) {
-                                partials.emplace(L, Relation{xm, q_mont, std::move(exps)});
-                            } else {
-                                u128 comb_xm = M.mul(xm, it->second.x_mont);
-                                u128 comb_rhs = M.mul(M.mul(q_mont, it->second.rhs_mont), M.to_mont(L));
-                                std::vector<std::pair<uint32_t, uint16_t>> merged = it->second.exps;
-                                for (const auto &[col, cnt] : exps) {
-                                    bool found_e = false;
-                                    for (auto &m_pair : merged) {
-                                        if (m_pair.first == col) { m_pair.second += cnt; found_e = true; break; }
+                    // SWAR 8-byte high-bit scan!
+                    const u64 *words = reinterpret_cast<const u64 *>(sieve.data());
+                    const size_t n_words = SIEVE_LEN / 8;
+                    for (size_t w = 0; w < n_words; ++w) {
+                        u64 hit = words[w] & 0x8080808080808080ULL;
+                        if (hit == 0) continue;
+                        if (is_stopped()) return;
+
+                        while (hit) {
+                            int b_idx = std::countr_zero(hit) >> 3;
+                            hit &= hit - 1;
+                            size_t i = (w << 3) + static_cast<size_t>(b_idx);
+
+                            i64 x = static_cast<i64>(i) - M_half;
+                            i128 ax_plus_b = static_cast<i128>(A) * x + B;
+                            i128 q_full = ax_plus_b * ax_plus_b - static_cast<i128>(kn);
+                            i128 r_signed = q_full / static_cast<i128>(A);
+                            if (r_signed == 0) continue;
+
+                            bool is_neg = (r_signed < 0);
+                            u128 rem = is_neg ? static_cast<u128>(-r_signed) : static_cast<u128>(r_signed);
+
+                            std::vector<std::pair<uint32_t, uint16_t>> exps;
+                            exps.reserve(24);
+                            if (is_neg) exps.emplace_back(0, 1);
+
+                            // Include A's prime factors (col = q_idx + 1)
+                            for (size_t q_i : q_idx) exps.emplace_back(static_cast<uint32_t>(q_i + 1), 1);
+
+                            int tz = ctz_u128(rem);
+                            if (tz > 0) { rem >>= tz; exps.emplace_back(1, static_cast<uint16_t>(tz)); }
+
+                            size_t j = 1;
+                            while (j < fb_len && (rem >> 64) != 0) {
+                                u64 p = fb[j].p;
+                                if (rem % p == 0) {
+                                    uint16_t cnt = 0;
+                                    do { rem /= p; ++cnt; } while (rem % p == 0);
+                                    // Merge if j is in A
+                                    if (is_in_A[j]) {
+                                        for (auto &ep : exps)
+                                            if (ep.first == static_cast<uint32_t>(j + 1)) { ep.second += cnt; break; }
+                                    } else {
+                                        exps.emplace_back(static_cast<uint32_t>(j + 1), cnt);
                                     }
-                                    if (!found_e) merged.emplace_back(col, cnt);
                                 }
-                                insert_full_relation(comb_xm, comb_rhs, std::move(merged));
+                                ++j;
+                            }
+                            if ((rem >> 64) == 0) {
+                                u64 rem64 = static_cast<u64>(rem);
+                                for (; j < fb_len && rem64 > 1; ++j) {
+                                    u64 p = fb[j].p;
+                                    if (rem64 % p == 0) {
+                                        uint16_t cnt = 0;
+                                        do { rem64 /= p; ++cnt; } while (rem64 % p == 0);
+                                        if (is_in_A[j]) {
+                                            for (auto &ep : exps)
+                                                if (ep.first == static_cast<uint32_t>(j + 1)) { ep.second += cnt; break; }
+                                        } else {
+                                            exps.emplace_back(static_cast<uint32_t>(j + 1), cnt);
+                                        }
+                                    }
+                                }
+                                rem = rem64;
+                            }
+
+                            if (rem == 1 || rem <= lp_bound) {
+                                u128 x_mod_n = (ax_plus_b >= 0)
+                                                   ? (static_cast<u128>(ax_plus_b) % orig_n)
+                                                   : ((orig_n - (static_cast<u128>(-ax_plus_b) % orig_n)) % orig_n);
+                                u128 xm = M.to_mont(x_mod_n);
+
+                                if (rem == 1) {
+                                    std::lock_guard<std::mutex> lk(mtx);
+                                    if (!is_stopped()) insert_full_relation(xm, M.one, std::move(exps));
+                                } else {
+                                    u64 L = static_cast<u64>(rem);
+                                    std::lock_guard<std::mutex> lk(mtx);
+                                    if (is_stopped()) return;
+                                    auto it = partials.find(L);
+                                    if (it == partials.end()) {
+                                        partials.emplace(L, Relation{xm, M.one, std::move(exps)});
+                                    } else {
+                                        u128 comb_xm = M.mul(xm, it->second.x_mont);
+                                        u128 comb_lp = M.to_mont(L);
+                                        std::vector<std::pair<uint32_t, uint16_t>> merged = it->second.exps;
+                                        for (const auto &[col, cnt] : exps) {
+                                            bool found_e = false;
+                                            for (auto &m_pair : merged) {
+                                                if (m_pair.first == col) { m_pair.second += cnt; found_e = true; break; }
+                                            }
+                                            if (!found_e) merged.emplace_back(col, cnt);
+                                        }
+                                        insert_full_relation(comb_xm, comb_lp, std::move(merged));
+                                    }
+                                }
                             }
                         }
                     }
@@ -1133,10 +1513,11 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
 // mode 0: rho      (single-threaded Montgomery Brent-Rho)
 // mode 1: parallel (multi-core Montgomery Brent-Rho + Fermat)
 // mode 2: squfof   (Shanks SQUFOF for n < 2^61)
-// mode 3: qs       (Multi-Core 1-LP Single-Poly QS)
-// mode 4: uber     (Fermat + p-1, then size-adaptive Brent-Rho / MPQS)
+// mode 3: qs       (Multi-Core 1-LP Single-Poly QS + SWAR)
+// mode 4: uber     (Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP SIQS + Mont-Rho)
 // mode 5: ecm      (Native C++20 Montgomery ECM)
-// mode 6: mpqs     (Multi-Core 1-LP Multiple Polynomial QS + Knuth-Schroeppel)
+// mode 6: mpqs     (Multi-Core 1-LP MPQS + Knuth-Schroeppel + SWAR)
+// mode 7: siqs     (Multi-Core 1-LP SIQS + Gray-Code + SWAR + Knuth-Schroeppel)
 // ============================================================================
 static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     if (n <= 3) return 0;
@@ -1165,23 +1546,16 @@ static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     if (mode == 3) return cpp_quadratic_sieve(n, num_threads, nullptr);
     if (mode == 5) return cpp_ecm(n, nullptr);
     if (mode == 6) return cpp_mpqs(n, num_threads, nullptr);
+    if (mode == 7) return cpp_siqs(n, num_threads, nullptr);
 
     // Mode 1 (parallel rho) or Mode 4 (uber hybrid race)
-    u128 root = isqrt_u128(n);
-    if (root * root == n) return root;
-    if (u128 f = quick_fermat(n, root + 1, 1)) return f;
-    if (mode == 4) {
-        u128 f = use64 ? quick_p_minus_one(Mont64(static_cast<u64>(n)))
-                       : quick_p_minus_one(Mont128(n));
-        if (f) return f;
-        // Small inputs usually finish before a worker pool could start.
-        if (use_squfof) {
-            u64 small_n = static_cast<u64>(n);
-            if (u64 g = brent_mont64(small_n, 1, 1, nullptr)) return g;
-            return squfof_multi(small_n, nullptr);
-        }
+    u128 f_fermat = quick_fermat(n, 2000);
+    if (f_fermat > 1 && f_fermat < n) return f_fermat;
+
+    if (mode == 4 && use_squfof) {
+        u64 f_sq = squfof_single(static_cast<u64>(n), 1, nullptr);
+        if (f_sq > 1 && f_sq < n) return f_sq;
     }
-    if (u128 f = quick_fermat(n, root + 2, 1999)) return f;
 
     std::atomic<bool> found{false};
     u128 result = 0;
@@ -1196,8 +1570,12 @@ static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     };
 
     if (mode == 4) {
-        unsigned int mpqs_threads = std::max(1u, num_threads / 2);
-        threads.emplace_back([&, mpqs_threads]() { publish(cpp_mpqs(n, mpqs_threads, &found)); });
+        if (use_squfof) {
+            threads.emplace_back([&]() { publish(squfof_multi(static_cast<u64>(n), &found)); });
+        } else {
+            unsigned int siqs_threads = std::max(1u, num_threads / 2);
+            threads.emplace_back([&, siqs_threads]() { publish(cpp_siqs(n, siqs_threads, &found)); });
+        }
     }
 
     unsigned int rho_threads = (mode == 4 && num_threads > 1) ? std::max(1u, num_threads / 2) : num_threads;
@@ -1232,7 +1610,7 @@ extern "C" int factor_cstr(const char *n_str, int mode, int threads, char *out_p
 #ifndef BUILD_SHARED_LIB
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::cerr << "Usage: fast_factor <rho|parallel|squfof|qs|uber|ecm|mpqs> <N> [threads]\n";
+        std::cerr << "Usage: fast_factor <rho|parallel|squfof|qs|uber|ecm|mpqs|siqs> <N> [threads]\n";
         return 2;
     }
     std::string mode_str = argv[1];
@@ -1243,12 +1621,9 @@ int main(int argc, char **argv) {
     else if (mode_str == "uber") mode = 4;
     else if (mode_str == "ecm") mode = 5;
     else if (mode_str == "mpqs") mode = 6;
+    else if (mode_str == "siqs") mode = 7;
 
     u128 n = parse_u128(argv[2]);
-    if (!n) {
-        std::cerr << "Expected a positive decimal integer of at most 123 bits.\n";
-        return 2;
-    }
     unsigned int tc = std::thread::hardware_concurrency();
     if (argc >= 4) tc = std::max(1, std::stoi(argv[3]));
     if (tc == 0) tc = 4;

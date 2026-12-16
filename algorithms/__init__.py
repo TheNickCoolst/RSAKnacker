@@ -7,6 +7,7 @@ from algorithms.cpp_factorizers import (
     CppParallelRhoIdea,
     CppPollardRhoFactorizer,
     CppQuadraticSieveIdea,
+    CppSiqsIdea,
     CppSqufofIdea,
     CppUberHybridIdea,
 )
@@ -35,6 +36,7 @@ ALGORITHMS: dict[str, Factorizer] = {
     "idea_cpp_ecm": CppEcmIdea(),
     "idea_cpp_qs": CppQuadraticSieveIdea(),
     "idea_cpp_mpqs": CppMpqsIdea(),
+    "idea_cpp_siqs": CppSiqsIdea(),
     "idea_cpp_uber_hybrid": CppUberHybridIdea(),
 }
 
