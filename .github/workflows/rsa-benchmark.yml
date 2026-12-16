@@ -1,0 +1,77 @@
+name: RSA Factorization Benchmark
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+  workflow_dispatch:
+    inputs:
+      bits:
+        description: "Komma-separierte Bitlängen (z. B. 32,40,48,56,64,72)"
+        required: false
+        default: "32,40,48,56,64"
+        type: string
+      algorithms:
+        description: "Algorithmen ('all' oder komma-separiert, z. B. pollard_rho,quadratic_sieve)"
+        required: false
+        default: "all"
+        type: string
+      profile:
+        description: "Schlüssel-Profil"
+        required: false
+        default: "balanced"
+        type: choice
+        options:
+          - balanced
+          - close_primes
+          - smooth
+          - all
+      timeout:
+        description: "Timeout pro Testfall in Sekunden"
+        required: false
+        default: "15"
+        type: string
+      samples:
+        description: "Anzahl RSA-Moduli pro Bitlänge"
+        required: false
+        default: "3"
+        type: string
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Verify algorithm correctness (pytest)
+        run: pytest -v
+
+      - name: Run RSA factorization benchmark
+        run: |
+          python -m benchmarks.runner \
+            --bits "${{ inputs.bits || '32,40,48,56,64' }}" \
+            --algorithms "${{ inputs.algorithms || 'all' }}" \
+            --profile "${{ inputs.profile || 'balanced' }}" \
+            --timeout "${{ inputs.timeout || '15' }}" \
+            --samples "${{ inputs.samples || '3' }}" \
+            --output-dir results
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: rsa-benchmark-results
+          path: results/
+          retention-days: 30

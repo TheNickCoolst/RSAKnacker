@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import random
+
+
+_SMALL_PRIMES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)
+
+
+def is_probable_prime(n: int) -> bool:
+    """Deterministic Miller-Rabin primality test for 64-bit+ integers."""
+    if n < 2:
+        return False
+    for p in _SMALL_PRIMES:
+        if n == p:
+            return True
+        if n % p == 0:
+            return False
+
+    d = n - 1
+    s = 0
+    while d % 2 == 0:
+        d //= 2
+        s += 1
+
+    # Deterministic bases for n < 3.3e24, strong probable prime above that.
+    for a in _SMALL_PRIMES:
+        if a >= n:
+            continue
+        x = pow(a, d, n)
+        if x == 1 or x == n - 1:
+            continue
+        for _ in range(s - 1):
+            x = pow(x, 2, n)
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def _random_prime(bits: int, rng: random.Random) -> int:
+    if bits < 2:
+        raise ValueError("Prime bit size must be >= 2")
+    while True:
+        candidate = rng.getrandbits(bits) | (1 << (bits - 1)) | 1
+        if is_probable_prime(candidate):
+            return candidate
+
+
+def _next_prime(n: int) -> int:
+    candidate = n | 1
+    while not is_probable_prime(candidate):
+        candidate += 2
+    return candidate
+
+
+@dataclass(frozen=True)
+class RSACase:
+    bits: int
+    profile: str
+    sample_index: int
+    n: int
+    p: int
+    q: int
+
+
+def generate_semiprime(bits: int, rng: random.Random, profile: str = "balanced") -> RSACase:
+    """Generate a reproducible RSA semiprime N = p * q of exact bit length."""
+    if bits < 16:
+        raise ValueError("Bit size must be >= 16")
+
+    half = bits // 2
+    other = bits - half
+
+    if profile == "balanced":
+        while True:
+            p = _random_prime(half, rng)
+            q = _random_prime(other, rng)
+            if p != q and (p * q).bit_length() == bits:
+                return RSACase(bits=bits, profile=profile, sample_index=0, n=p * q, p=min(p, q), q=max(p, q))
+
+    if profile == "close_primes":
+        gap_bits = max(4, bits // 6)
+        while True:
+            p = _random_prime(half, rng)
+            offset = rng.randrange(2, 1 << gap_bits, 2)
+            q = _next_prime(p + offset)
+            if p != q and (p * q).bit_length() == bits:
+                return RSACase(bits=bits, profile=profile, sample_index=0, n=p * q, p=min(p, q), q=max(p, q))
+
+    if profile == "smooth":
+        # Construct p such that p - 1 is smooth (product of small primes)
+        small = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
+        target_min = 1 << (half - 1)
+        target_max = (1 << half) - 1
+        while True:
+            val = 2
+            while val < target_min:
+                val *= rng.choice(small)
+            if val <= target_max and is_probable_prime(val + 1):
+                p = val + 1
+                q = _random_prime(other, rng)
+                if p != q and (p * q).bit_length() == bits:
+                    return RSACase(bits=bits, profile=profile, sample_index=0, n=p * q, p=min(p, q), q=max(p, q))
+
+    raise ValueError(f"Unknown profile '{profile}'. Use: balanced, close_primes, smooth")
+
+
+def generate_suite(
+    bit_sizes: list[int],
+    samples: int = 3,
+    profile: str = "balanced",
+    seed: int = 42,
+) -> list[RSACase]:
+    """Generate a deterministic suite of RSA test cases."""
+    profiles = ["balanced", "close_primes", "smooth"] if profile == "all" else [profile]
+    cases: list[RSACase] = []
+
+    for prof in profiles:
+        for bits in bit_sizes:
+            rng = random.Random(f"{seed}:{prof}:{bits}")
+            for idx in range(samples):
+                base_case = generate_semiprime(bits=bits, rng=rng, profile=prof)
+                cases.append(
+                    RSACase(
+                        bits=base_case.bits,
+                        profile=prof,
+                        sample_index=idx + 1,
+                        n=base_case.n,
+                        p=base_case.p,
+                        q=base_case.q,
+                    )
+                )
+    return cases
