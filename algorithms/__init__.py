@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from algorithms.base import Factorizer
+from algorithms.cpp_factorizers import CppParallelRhoIdea, CppPollardRhoFactorizer
+from algorithms.ecm import ECMFactorizer
 from algorithms.fermat import FermatFactorizer
+from algorithms.hybrid_idea_v1 import HybridPortfolioIdeaV1
 from algorithms.pollard_p1 import PollardPMinusOneFactorizer
 from algorithms.pollard_rho import PollardRhoFactorizer
 from algorithms.quadratic_sieve import QuadraticSieveFactorizer
 from algorithms.trial_division import TrialDivisionFactorizer
+from algorithms.williams_p_plus_1 import WilliamsPPlusOneFactorizer
 
 # Register all active baseline algorithms and custom ideas here.
 ALGORITHMS: dict[str, Factorizer] = {
@@ -13,7 +17,12 @@ ALGORITHMS: dict[str, Factorizer] = {
     "fermat": FermatFactorizer(),
     "pollard_rho": PollardRhoFactorizer(),
     "pollard_p1": PollardPMinusOneFactorizer(),
+    "williams_p1": WilliamsPPlusOneFactorizer(),
+    "ecm": ECMFactorizer(),
     "quadratic_sieve": QuadraticSieveFactorizer(),
+    "cpp_pollard_rho": CppPollardRhoFactorizer(),
+    "idea_hybrid_v1": HybridPortfolioIdeaV1(),
+    "idea_cpp_parallel_rho": CppParallelRhoIdea(),
 }
 
 

@@ -1,60 +1,42 @@
-# 🔐 RSAKnacker — RSA Factorization Benchmark & Research Lab
+# 🔐 RSAKnacker — High-Performance RSA Factorization & Research Lab
 
-Ein modulares Benchmark- und Experimentier-Labor, um mit **GitHub Actions** reproduzierbar zu messen, wie lange aktuelle RSA-Faktorisierungsalgorithmen für verschiedene Bitlängen brauchen — und um **eigene neue Ideen** direkt dagegen antreten zu lassen.
+Ein modulares **Python + C++20** Benchmark- und Experimentier-Labor, um mit **GitHub Actions** reproduzierbar zu messen, wie lange aktuelle RSA-Faktorisierungsalgorithmen brauchen — und um **eigene neue Ideen** direkt im Leaderboard dagegen antreten zu lassen.
 
-## 🎯 Ziel des Projekts
+## ⚡ Was drin steckt
 
-1. **Baseline messen:** Reproduzierbare Benchmarks auf festen RSA-Moduli (`N = p * q`) über steigende Bitlängen (z. B. 32, 40, 48, 56, 64, 72, 80+ Bit).
-2. **Neue Ideen testen:** Eigene Faktorisierungs-Ideen als einfaches Python-Modul in `algorithms/` ablegen und automatisch gegen die Baselines vergleichen.
-3. **GitHub Actions Auswertung:** Jeder Lauf erzeugt eine übersichtliche Vergleichstabelle direkt in der **GitHub Actions Job Summary** inklusive Laufzeiten, Erfolgsrate und Speedup.
+### 10 Algorithmen (Baselines + erste eigene Ideen)
+| Algorithmus | Typ | Sprache | Stärke |
+|---|---|---|---|
+| `trial_division` | 📏 Baseline | Python | Referenz für kleine Bitlängen (`6k ± 1`) |
+| `fermat` | 📏 Baseline | Python | Extrem schnell bei nahen Primzahlen (`close_primes`) |
+| `pollard_rho` | 📏 Baseline | Python | Klassischer Brent-Rho + Batch-GCD |
+| `pollard_p1` | 📏 Baseline | Python | Knackt Schlüssel mit glattem `p - 1` |
+| `williams_p1` | 📏 Baseline | Python | Lucas-Folgen für glattes `p + 1` |
+| `ecm` | 📏 Baseline | Python | Lenstra Elliptic Curve Method (Montgomery-Koordinaten) |
+| `quadratic_sieve` | 📏 Baseline | Python | Subexponentielles Sieb (Tonelli-Shanks + GF(2)-Bitmasks) |
+| `cpp_pollard_rho` | 📏 Baseline | **C++20** | 128-Bit Native Turbo-Baseline (`-O3 -march=native`) |
+| `idea_hybrid_v1` | 🧪 Idea | Python | Adaptives Portfolio (Wheel → Fermat → p-1 → 256-Batch Rho) |
+| `idea_cpp_parallel_rho` | 🧪 Idea | **C++20** | Multi-Core Race über alle CPU-Kerne + Instant-Fermat-Probe |
 
-## 📂 Projektstruktur
-
-```text
-RSAKnacker/
-├── .github/workflows/
-│   └── rsa-benchmark.yml        # GitHub Actions Workflow (manuell & bei Push)
-├── algorithms/
-│   ├── __init__.py              # Zentrale Registry aller Algorithmen
-│   ├── base.py                  # Basis-Interface für neue Ideen
-│   ├── trial_division.py        # Baseline 1: Probedivision (6k ± 1)
-│   ├── fermat.py                # Baseline 2: Fermat-Faktorisierung
-│   ├── pollard_rho.py           # Baseline 3: Pollard-Rho (Brent + Batch-GCD)
-│   ├── pollard_p1.py            # Baseline 4: Pollard p-1
-│   ├── quadratic_sieve.py       # Baseline 5: Quadratisches Sieb (Subexponentiell)
-│   └── custom_idea_template.py  # Vorlage für eigene neue Cracking-Ideen
-├── benchmarks/
-│   ├── dataset.py               # Deterministischer RSA-Schlüsselgenerator
-│   └── runner.py                # Benchmark-Engine mit Timeout & Markdown-Report
-├── tests/
-│   └── test_algorithms.py       # Korrektheits-Tests für alle Algorithmen
-└── requirements.txt
-```
+### 📊 Automatische GitHub Actions Auswertung
+Jeder Lauf schreibt direkt in die **GitHub Actions Job Summary**:
+- 🏆 **Algorithm Leaderboard** (Rank, Max Bits Cracked, Wins, Speedup vs. `pollard_rho`)
+- 📊 **Vergleichstabellen** pro Schlüssel-Profil (`balanced`, `close_primes`, `smooth`)
+- 📈 **Mermaid Runtime-Chart** (direkt gerendert in GitHub!)
+- 🔮 **RSA-2048 Extrapolation** (Log-lineare Hochrechnung auf RSA-128 bis RSA-2048)
 
 ## 🚀 Benchmark auf GitHub Actions starten
 
-1. Öffne im Repository den Tab **Actions**.
-2. Wähle den Workflow **RSA Factorization Benchmark**.
-3. Klicke auf **Run workflow** und stelle bei Bedarf die Parameter ein:
-   - `bits`: Bitlängen, z. B. `32,40,48,56,64` (oder höher für Härtetests)
-   - `algorithms`: `all` oder einzelne Algorithmen, z. B. `pollard_rho,quadratic_sieve`
-   - `profile`: `balanced` (Standard-RSA), `close_primes` (nahe Primzahlen) oder `all`
-   - `timeout`: Maximale Sekunden pro Testfall (Standard: `15`)
-   - `samples`: Anzahl RSA-Moduli pro Bitlänge (Standard: `3`)
+1. Öffne **Actions** → **RSA Factorization Benchmark** → **Run workflow**.
+2. Wähle ein Preset:
+   - `quick`: `32,40,48,56` Bit (Sekunden-Check)
+   - `standard`: `32,40,48,56,64,72` Bit (Standard-Vergleich)
+   - `extreme`: `48,56,64,72,80,88,96` Bit (Härtetest für C++ Multi-Core, QS & ECM)
+3. Optional: Profil (`balanced`, `close_primes`, `smooth`, `all`), einzelne Algorithmen oder Timeout anpassen.
 
-Nach dem Lauf findest du die komplette Auswertung direkt in der **Workflow Summary** sowie als JSON/Markdown-Artefakt.
+## 💡 Eigene Idee bauen & testen
 
-## 💡 Eigene Idee hinzufügen (in 2 Minuten)
-
-1. Kopiere `algorithms/custom_idea_template.py` zu z. B. `algorithms/meine_idee.py`.
-2. Implementiere die Methode `factor(self, n: int) -> tuple[int, int] | None`.
-3. Registriere deine Klasse in `algorithms/__init__.py` im `ALGORITHMS`-Dictionary.
-4. Pushe auf `main` oder starte den Workflow — deine Idee wird automatisch getestet und gegen alle Baselines gebenchmarkt!
-
-## 🖥️ Lokal ausführen
-
-```bash
-pip install -r requirements.txt
-pytest -v
-python -m benchmarks.runner --bits 32,40,48,56 --samples 3 --timeout 10
-```
+1. Kopiere `algorithms/custom_idea_template.py` (oder erweitere `native/fast_factor.cpp` für C++-Speed).
+2. Setze `category = "idea"` und implementiere `factor(self, n: int)`.
+3. Registriere die Klasse in `algorithms/__init__.py`.
+4. Push auf `main` → automatische Korrektheitsprüfung (`pytest`) + Leaderboard-Vergleich in GitHub Actions!

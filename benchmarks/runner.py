@@ -4,6 +4,7 @@ import argparse
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
+import math
 import multiprocessing as mp
 import os
 from pathlib import Path
@@ -101,7 +102,45 @@ def _format_duration(seconds: float) -> str:
         return f"{seconds * 1_000_000:.0f} µs"
     if seconds < 1.0:
         return f"{seconds * 1_000:.2f} ms"
-    return f"{seconds:.3f} s"
+    if seconds < 60.0:
+        return f"{seconds:.3f} s"
+    if seconds < 3600.0:
+        return f"{seconds / 60.0:.1f} min"
+    if seconds < 86400.0:
+        return f"{seconds / 3600.0:.1f} h"
+    days = seconds / 86400.0
+    if days < 365.25:
+        return f"{days:.1f} d"
+    years = days / 365.25
+    if years < 1e6:
+        return f"{years:,.1f} yr"
+    return f"{years:.2e} yr"
+
+
+def _fit_log2_linear(xs: list[float], ys_sec: list[float]) -> tuple[float, float] | None:
+    """Fit log2(T) = slope * x + intercept via ordinary least squares."""
+    if len(xs) < 2:
+        return None
+    ys = [math.log2(max(y, 1e-7)) for y in ys_sec]
+    mx = sum(xs) / len(xs)
+    my = sum(ys) / len(ys)
+    denom = sum((x - mx) ** 2 for x in xs)
+    if denom <= 0:
+        return None
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom
+    intercept = my - slope * mx
+    return slope, intercept
+
+
+def _format_extrapolated_log2(log2_sec: float) -> str:
+    if log2_sec < 40:
+        return _format_duration(2.0 ** log2_sec)
+    # Convert log2(seconds) to log10(years)
+    log10_years = (log2_sec * math.log10(2.0)) - math.log10(31_557_600.0)
+    if log10_years < 12:
+        return f"~10^{log10_years:.1f} yr"
+    # Age of universe ~ 1.38e10 years (10^10.14 yr)
+    return f"~10^{log10_years:.1f} yr (🌌)"
 
 
 def build_markdown_report(
@@ -113,16 +152,68 @@ def build_markdown_report(
     samples: int,
 ) -> str:
     lines: list[str] = [
-        "# 🔐 RSAKnacker Benchmark Report",
+        "# 🔐 RSAKnacker — Benchmark & Research Report",
         "",
         f"- **Timestamp (UTC):** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
-        f"- **Python:** {platform.python_version()} | **CPU:** {platform.processor() or platform.machine()} ({os.cpu_count()} cores)",
+        f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine()}` | **{os.cpu_count()} CPU Cores**",
         f"- **Config:** Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
         "",
     ]
 
+    # Collect per-(profile, algo, bits) average times for OK runs
+    avg_map: dict[tuple[str, str, int], float] = {}
     for prof in profiles:
-        lines.append(f"## Profile: `{prof}`")
+        for algo in algo_names:
+            for bits in bit_sizes:
+                subset = [r for r in results if r.profile == prof and r.bits == bits and r.algorithm == algo]
+                if subset and all(r.status == "ok" for r in subset):
+                    avg_map[(prof, algo, bits)] = sum(r.elapsed_sec for r in subset) / len(subset)
+
+    # Leaderboard across all profiles
+    lines.append("## 🏆 Algorithm Leaderboard")
+    lines.append("")
+    lines.append("| Rank | Algorithm | Type | Max Bits Cracked | Wins | Avg Speedup vs `pollard_rho` |")
+    lines.append("|---|---|---|---|---|---|")
+
+    algo_stats = []
+    for algo in algo_names:
+        cat = ALGORITHMS[algo].category
+        solved_bits = [b for (p, a, b) in avg_map if a == algo]
+        max_bits = max(solved_bits) if solved_bits else 0
+
+        wins = 0
+        speedups: list[float] = []
+        for prof in profiles:
+            for bits in bit_sizes:
+                t_algo = avg_map.get((prof, algo, bits))
+                if t_algo is None:
+                    continue
+                all_times = [avg_map[(prof, a, bits)] for a in algo_names if (prof, a, bits) in avg_map]
+                if all_times and t_algo == min(all_times):
+                    wins += 1
+                t_base = avg_map.get((prof, "pollard_rho", bits))
+                if t_base and t_algo > 0:
+                    speedups.append(t_base / t_algo)
+
+        geo_speedup = (
+            math.exp(sum(math.log(s) for s in speedups) / len(speedups))
+            if speedups
+            else 0.0
+        )
+        algo_stats.append((max_bits, wins, geo_speedup, algo, cat))
+
+    algo_stats.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    for rank, (max_bits, wins, speedup, algo, cat) in enumerate(algo_stats, start=1):
+        badge = "🧪 IDEA" if cat == "idea" else "📏 BASE"
+        sp_str = f"**{speedup:.2f}×**" if speedup > 0 else "—"
+        mb_str = f"**{max_bits}-bit**" if max_bits > 0 else "—"
+        lines.append(f"| #{rank} | `{algo}` | {badge} | {mb_str} | {wins} | {sp_str} |")
+
+    lines.append("")
+
+    # Detailed profile tables
+    for prof in profiles:
+        lines.append(f"## 📊 Profile: `{prof}`")
         lines.append("")
         header = "| Bits | " + " | ".join(f"`{name}`" for name in algo_names) + " | 🏆 Fastest |"
         sep = "|---|" + "|".join("---" for _ in algo_names) + "|---|"
@@ -135,11 +226,7 @@ def build_markdown_report(
             best_time = float("inf")
 
             for algo in algo_names:
-                subset = [
-                    r
-                    for r in results
-                    if r.profile == prof and r.bits == bits and r.algorithm == algo
-                ]
+                subset = [r for r in results if r.profile == prof and r.bits == bits and r.algorithm == algo]
                 ok_runs = [r for r in subset if r.status == "ok"]
                 timeouts = [r for r in subset if r.status == "timeout"]
 
@@ -162,33 +249,56 @@ def build_markdown_report(
 
         lines.append("")
 
-    # Scaling summary for fastest algorithm per bit size on primary profile
+    # Mermaid runtime chart for primary profile (log10 milliseconds)
     primary_prof = profiles[0]
-    lines.append(f"### 📈 Scaling-Überblick (`{primary_prof}`)")
-    lines.append("")
-    prev_bits = None
-    prev_time = None
+    best_per_bit: list[tuple[int, float]] = []
     for bits in bit_sizes:
-        ok_by_algo: dict[str, float] = {}
-        for algo in algo_names:
-            subset = [
-                r
-                for r in results
-                if r.profile == primary_prof and r.bits == bits and r.algorithm == algo
+        times = [avg_map[(primary_prof, a, bits)] for a in algo_names if (primary_prof, a, bits) in avg_map]
+        if times:
+            best_per_bit.append((bits, min(times)))
+
+    if len(best_per_bit) >= 2:
+        x_labels = ", ".join(f'"{b}b"' for b, _ in best_per_bit)
+        y_ms = ", ".join(f"{t * 1000.0:.2f}" for _, t in best_per_bit)
+        lines.extend(
+            [
+                f"## 📈 Fastest Runtime Curve (`{primary_prof}`)",
+                "",
+                "```mermaid",
+                "xychart-beta",
+                f'    title "Fastest Factorization Time (ms) — {primary_prof}"',
+                f"    x-axis [{x_labels}]",
+                '    y-axis "Time (ms)"',
+                f"    line [{y_ms}]",
+                "```",
+                "",
             ]
-            if subset and all(r.status == "ok" for r in subset):
-                ok_by_algo[algo] = sum(r.elapsed_sec for r in subset) / len(subset)
-        if not ok_by_algo:
-            lines.append(f"- **{bits}-bit:** kein Algorithmus innerhalb von {timeout:g}s erfolgreich")
+        )
+
+    # Extrapolation to real-world RSA bit sizes (128, 256, 512, 1024, 2048)
+    lines.append(f"## 🔮 Scaling & RSA-2048 Extrapolation (`{primary_prof}`)")
+    lines.append("")
+    lines.append(
+        "*Log-lineare Hochrechnung aus deinen gemessenen Laufzeiten — zeigt, wie sich jeder Algorithmus bis RSA-2048 verhält:*"
+    )
+    lines.append("")
+    lines.append("| Algorithm | Growth / +8 Bits | Est. RSA-128 | Est. RSA-256 | Est. RSA-512 | Est. RSA-1024 | Est. RSA-2048 |")
+    lines.append("|---|---|---|---|---|---|---|")
+
+    for algo in algo_names:
+        pts = [(float(b), avg_map[(primary_prof, algo, b)]) for b in bit_sizes if (primary_prof, algo, b) in avg_map]
+        # Skip tiny noisy < 1 ms points if we have >= 2 larger points
+        clean_pts = [(b, t) for b, t in pts if t >= 0.0005]
+        fit_pts = clean_pts if len(clean_pts) >= 2 else pts
+        fit = _fit_log2_linear([p[0] for p in fit_pts], [p[1] for p in fit_pts])
+        if fit is None:
             continue
-        winner, winner_t = min(ok_by_algo.items(), key=lambda kv: kv[1])
-        growth = ""
-        if prev_time and prev_time > 0 and prev_bits is not None:
-            factor = winner_t / prev_time
-            growth = f" ({factor:.2f}× vs. {prev_bits}-bit)"
-        lines.append(f"- **{bits}-bit:** `{winner}` in **{_format_duration(winner_t)}**{growth}")
-        prev_bits = bits
-        prev_time = winner_t
+        slope, intercept = fit
+        # Clamp negative slope from tiny measurement noise
+        slope = max(slope, 0.05)
+        growth_8 = 2.0 ** (slope * 8.0)
+        ests = [_format_extrapolated_log2(slope * target + intercept) for target in (128, 256, 512, 1024, 2048)]
+        lines.append(f"| `{algo}` | **{growth_8:.2f}×** | " + " | ".join(ests) + " |")
 
     lines.append("")
     return "\n".join(lines)
@@ -217,8 +327,6 @@ def main() -> None:
     profiles = ["balanced", "close_primes", "smooth"] if args.profile == "all" else [args.profile]
 
     results: list[CaseResult] = []
-    # Track timeouts per (algo, profile) so we don't waste CI time running much larger bits
-    # after an algorithm already timed out on all samples of a smaller bit size.
     timed_out_bit: dict[tuple[str, str], int] = {}
 
     for prof in profiles:
@@ -246,7 +354,7 @@ def main() -> None:
                     res = run_single_case(algo.name, algo.category, case, timeout=args.timeout)
                     print(
                         f"[{prof} | {bits:3d}-bit | #{case.sample_index}] "
-                        f"{algo.name:18s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
+                        f"{algo.name:22s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
                         flush=True,
                     )
                     results.append(res)

@@ -7,13 +7,22 @@ on:
       - "README.md"
   workflow_dispatch:
     inputs:
-      bits:
-        description: "Komma-separierte Bitlängen (z. B. 32,40,48,56,64,72)"
+      preset:
+        description: "Benchmark-Preset (überschreibt bits, außer bits wird manuell angepasst)"
         required: false
-        default: "32,40,48,56,64"
+        default: "standard"
+        type: choice
+        options:
+          - quick
+          - standard
+          - extreme
+      bits:
+        description: "Eigene Bitlängen (optional, z. B. 32,40,48,56,64,72,80)"
+        required: false
+        default: ""
         type: string
       algorithms:
-        description: "Algorithmen ('all' oder komma-separiert, z. B. pollard_rho,quadratic_sieve)"
+        description: "Algorithmen ('all' oder komma-separiert, z. B. cpp_pollard_rho,idea_cpp_parallel_rho,quadratic_sieve)"
         required: false
         default: "all"
         type: string
@@ -30,7 +39,7 @@ on:
       timeout:
         description: "Timeout pro Testfall in Sekunden"
         required: false
-        default: "15"
+        default: "12"
         type: string
       samples:
         description: "Anzahl RSA-Moduli pro Bitlänge"
@@ -38,10 +47,17 @@ on:
         default: "3"
         type: string
 
+permissions:
+  contents: read
+
+concurrency:
+  group: rsa-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -53,19 +69,33 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install dependencies
+      - name: Compile native C++20 turbo engine
+        run: |
+          g++ -O3 -march=native -pthread -std=c++20 native/fast_factor.cpp -o native/fast_factor
+          ls -lh native/fast_factor
+
+      - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Verify algorithm correctness (pytest)
+      - name: Verify all algorithms (pytest)
         run: python -m pytest -v
 
       - name: Run RSA factorization benchmark
         run: |
+          BITS="${{ inputs.bits }}"
+          if [ -z "$BITS" ]; then
+            case "${{ inputs.preset || 'standard' }}" in
+              quick)    BITS="32,40,48,56" ;;
+              extreme)  BITS="48,56,64,72,80,88,96" ;;
+              *)        BITS="32,40,48,56,64,72" ;;
+            esac
+          fi
+
           python -m benchmarks.runner \
-            --bits "${{ inputs.bits || '32,40,48,56,64' }}" \
+            --bits "$BITS" \
             --algorithms "${{ inputs.algorithms || 'all' }}" \
             --profile "${{ inputs.profile || 'balanced' }}" \
-            --timeout "${{ inputs.timeout || '15' }}" \
+            --timeout "${{ inputs.timeout || '12' }}" \
             --samples "${{ inputs.samples || '3' }}" \
             --output-dir results
 
