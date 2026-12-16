@@ -20,6 +20,7 @@ _MODE_MAP = {
     "squfof": 2,
     "qs": 3,
     "uber": 4,
+    "ecm": 5,
 }
 
 
@@ -108,16 +109,25 @@ class CppSqufofIdea(Factorizer):
 
 class CppQuadraticSieveIdea(Factorizer):
     name = "idea_cpp_qs"
-    description = "Native C++20 L1-cache Quadratic Sieve with word-packed GF(2) elimination."
+    description = "Native C++20 Multi-Core 1-LP Quadratic Sieve (skip tiny primes + u64 downgrade + Mont128)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("qs", n)
 
 
+class CppEcmIdea(Factorizer):
+    name = "idea_cpp_ecm"
+    description = "Native C++20 Montgomery Elliptic Curve Method (64/128-bit hardware Montgomery ladder)."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("ecm", n)
+
+
 class CppUberHybridIdea(Factorizer):
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Multi-Core Race: Fermat + SQUFOF + Quadratic Sieve + Montgomery Rho."
+    description = "Native C++20 Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP QS + Montgomery Rho."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:

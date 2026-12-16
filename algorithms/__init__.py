@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from algorithms.base import Factorizer
 from algorithms.cpp_factorizers import (
+    CppEcmIdea,
     CppParallelRhoIdea,
     CppPollardRhoFactorizer,
     CppQuadraticSieveIdea,
@@ -30,6 +31,7 @@ ALGORITHMS: dict[str, Factorizer] = {
     "idea_hybrid_v1": HybridPortfolioIdeaV1(),
     "idea_cpp_parallel_rho": CppParallelRhoIdea(),
     "idea_cpp_squfof": CppSqufofIdea(),
+    "idea_cpp_ecm": CppEcmIdea(),
     "idea_cpp_qs": CppQuadraticSieveIdea(),
     "idea_cpp_uber_hybrid": CppUberHybridIdea(),
 }

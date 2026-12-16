@@ -22,7 +22,7 @@ on:
         default: ""
         type: string
       algorithms:
-        description: "Algorithmen ('all' oder komma-separiert, z. B. idea_cpp_uber_hybrid,idea_cpp_qs,idea_cpp_squfof)"
+        description: "Algorithmen ('all' oder komma-separiert, z. B. idea_cpp_uber_hybrid,idea_cpp_qs,idea_cpp_ecm)"
         required: false
         default: "all"
         type: string
@@ -60,30 +60,33 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: Checkout repository (direct git clone)
+      - name: Checkout repository
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git init
-          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
-          git fetch --depth=1 origin "${{ github.sha }}"
-          git checkout FETCH_HEAD
+          set -euo pipefail
+          git clone --depth=1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" repo_src \
+            || git clone --depth=1 --branch main "https://github.com/${{ github.repository }}.git" repo_src
 
-      - name: Compile native C++20 SQUFOF + QS + Montgomery engine
+      - name: Compile native C++20 Multi-Core 1-LP QS + ECM + SQUFOF + Montgomery engine
+        working-directory: repo_src
         run: |
           g++ -O3 -march=native -pthread -std=c++20 -shared -fPIC -DBUILD_SHARED_LIB native/fast_factor.cpp -o native/libfast_factor.so
           g++ -O3 -march=native -pthread -std=c++20 native/fast_factor.cpp -o native/fast_factor
           ls -lh native/libfast_factor.so native/fast_factor
 
       - name: Install Python dependencies
+        working-directory: repo_src
         run: |
           python3 --version
           python3 -m pip install --quiet -r requirements.txt
 
-      - name: Verify all 13 algorithms (pytest)
+      - name: Verify all 14 algorithms (pytest)
+        working-directory: repo_src
         run: python3 -m pytest -v
 
       - name: Run RSA factorization benchmark
+        working-directory: repo_src
         run: |
           BITS="${{ inputs.bits }}"
           if [ -z "$BITS" ]; then
@@ -106,5 +109,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rsa-benchmark-results
-          path: results/
+          path: repo_src/results/
           retention-days: 30
