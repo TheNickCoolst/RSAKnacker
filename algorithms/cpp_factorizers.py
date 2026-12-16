@@ -26,8 +26,6 @@ _MODE_MAP = {
     "hart": 8,
     "pm1": 9,
     "ilp_rho": 10,
-    "ecm_s2": 11,
-    "godmode": 12,
 }
 
 
@@ -66,14 +64,14 @@ def _load_shared_lib() -> ctypes.CDLL | None:
 
 
 def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:
-    if n.bit_length() >= 124:
+    if n.bit_length() >= 250:
         return None
 
     mode_id = _MODE_MAP[mode_name]
     lib = _load_shared_lib()
     if lib is not None:
-        out_buf = ctypes.create_string_buffer(128)
-        ok = lib.factor_cstr(str(n).encode("ascii"), mode_id, 0, out_buf, 128)
+        out_buf = ctypes.create_string_buffer(256)
+        ok = lib.factor_cstr(str(n).encode("ascii"), mode_id, 0, out_buf, 256)
         if ok:
             p = int(out_buf.value.decode("ascii"))
             if 1 < p < n and n % p == 0:
@@ -84,14 +82,16 @@ def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:
         proc = subprocess.run([str(_BIN_PATH), mode_name, str(n)], capture_output=True, text=True, check=False)
         if proc.returncode == 0:
             parts = proc.stdout.strip().split()
-            if len(parts) == 2:
-                return int(parts[0]), int(parts[1])
+            if parts:
+                p = int(parts[0])
+                if 1 < p < n and n % p == 0:
+                    return p, n // p
     return None
 
 
 class CppPollardRhoFactorizer(Factorizer):
     name = "cpp_pollard_rho"
-    description = "Native C++20 64/128-bit Montgomery Brent Pollard-Rho via zero-overhead ctypes."
+    description = "Native C++20 64/128/256-bit CIOS Montgomery Brent Pollard-Rho via zero-overhead ctypes."
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -100,7 +100,7 @@ class CppPollardRhoFactorizer(Factorizer):
 
 class CppParallelRhoIdea(Factorizer):
     name = "idea_cpp_parallel_rho"
-    description = "Native C++20 Multi-Core Montgomery Pollard-Rho + Binary GCD + Bitmask-Fermat probe."
+    description = "Native C++20 Multi-Core 64/128/256-bit Montgomery Pollard-Rho + Bitmask-Fermat probe."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -136,7 +136,7 @@ class CppHartIdea(Factorizer):
 
 class CppPm1Idea(Factorizer):
     name = "idea_cpp_pm1"
-    description = "Native C++20 64/128-bit Montgomery Pollard p-1 (blazingly fast on smooth primes)."
+    description = "Native C++20 64/128/256-bit CIOS Montgomery Pollard p-1 (cracks up to 250-bit smooth RSA)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -145,7 +145,7 @@ class CppPm1Idea(Factorizer):
 
 class CppQuadraticSieveIdea(Factorizer):
     name = "idea_cpp_qs"
-    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve + AVX2 32-Byte Scanner."
+    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve + Zero-UB SWAR 0x80 scan."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -154,7 +154,7 @@ class CppQuadraticSieveIdea(Factorizer):
 
 class CppMpqsIdea(Factorizer):
     name = "idea_cpp_mpqs"
-    description = "Native C++20 Multi-Core 1-LP MPQS + Knuth-Schroeppel + AVX2 32-Byte Scanner."
+    description = "Native C++20 Multi-Core 1-LP MPQS + Knuth-Schroeppel + Zero-UB SWAR 0x80 scan."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -163,7 +163,7 @@ class CppMpqsIdea(Factorizer):
 
 class CppSiqsIdea(Factorizer):
     name = "idea_cpp_siqs"
-    description = "Native C++20 Multi-Core 1-LP SIQS (AVX2 32-Byte Scan + Branchless Gray-Code + Barrett u64)."
+    description = "Native C++20 Multi-Core 1-LP SIQS (Gray-Code + Barrett u64 trial div + lock-free batching)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -172,35 +172,17 @@ class CppSiqsIdea(Factorizer):
 
 class CppEcmIdea(Factorizer):
     name = "idea_cpp_ecm"
-    description = "Native C++20 Multi-Core Montgomery ECM Stage 1 (64/128-bit Montgomery ladder)."
+    description = "Native C++20 Multi-Core 64/128/256-bit CIOS Montgomery Elliptic Curve Method."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("ecm", n)
 
 
-class CppEcmStage2Idea(Factorizer):
-    name = "idea_cpp_ecm_s2"
-    description = "Native C++20 Multi-Core 2-Stage Montgomery ECM (Stage 1 + Stage 2 prime continuation)."
-    category = "idea"
-
-    def factor(self, n: int) -> tuple[int, int] | None:
-        return _run_native("ecm_s2", n)
-
-
 class CppUberHybridIdea(Factorizer):
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Multi-Core Race: Bitmask-Fermat + SQUFOF + AVX2 SIQS + 4-Way ILP Mont-Rho."
+    description = "Native C++20 Multi-Core Race (up to 250-bit): Bitmask-Fermat + SQUFOF + SIQS + 4-Way ILP Rho + Mont256 ECM."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("uber", n)
-
-
-class CppGodmodeIdea(Factorizer):
-    name = "idea_cpp_godmode"
-    description = "Zero-overhead adaptive router: instant SQUFOF/ILP-Rho <=52b, AVX2 SIQS + 16-stream ILP-Rho >=63b."
-    category = "idea"
-
-    def factor(self, n: int) -> tuple[int, int] | None:
-        return _run_native("godmode", n)

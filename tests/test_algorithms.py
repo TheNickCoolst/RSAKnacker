@@ -35,3 +35,11 @@ def test_native_sieve_engines_48bit(algo_name: str) -> None:
     case = generate_semiprime(bits=48, rng=rng, profile="balanced")
     res = algo.factor(case.n)
     assert verify_factors(case.n, res), f"{algo_name} failed on 48-bit n={case.n}"
+
+
+def test_mont256_cracks_144bit_smooth_rsa() -> None:
+    """Verify the zero-dependency 256-bit CIOS Montgomery engine on >128-bit RSA."""
+    rng = random.Random(777)
+    case = generate_semiprime(bits=144, rng=rng, profile="smooth")
+    res = ALGORITHMS["idea_cpp_pm1"].factor(case.n)
+    assert verify_factors(case.n, res), f"Mont256 p-1 failed on 144-bit smooth n={case.n}"
