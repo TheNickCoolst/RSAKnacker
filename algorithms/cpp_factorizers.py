@@ -25,6 +25,7 @@ _MODE_MAP = {
     "siqs": 7,
     "hart": 8,
     "pm1": 9,
+    "ilp_rho": 10,
 }
 
 
@@ -41,6 +42,8 @@ def _load_shared_lib() -> ctypes.CDLL | None:
                 "g++",
                 "-O3",
                 "-march=native",
+                "-flto",
+                "-funroll-loops",
                 "-pthread",
                 "-std=c++20",
                 "-shared",
@@ -102,6 +105,15 @@ class CppParallelRhoIdea(Factorizer):
         return _run_native("parallel", n)
 
 
+class CppIlpRhoIdea(Factorizer):
+    name = "idea_cpp_ilp_rho"
+    description = "Native C++20 4-Way Superscalar ILP Multi-Core Montgomery Pollard-Rho (16 parallel streams)."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("ilp_rho", n)
+
+
 class CppSqufofIdea(Factorizer):
     name = "idea_cpp_squfof"
     description = "Native C++20 Shanks SQUFOF (32-bit L1-cache + 99.2% QR bitmask square filter)."
@@ -149,7 +161,7 @@ class CppMpqsIdea(Factorizer):
 
 class CppSiqsIdea(Factorizer):
     name = "idea_cpp_siqs"
-    description = "Native C++20 Multi-Core 1-LP SIQS (Gray-Code O(1) poly switch + Barrett trial div + SWAR 0x80)."
+    description = "Native C++20 Multi-Core 1-LP SIQS (Gray-Code + Barrett u64 trial div + lock-free batching)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -167,7 +179,7 @@ class CppEcmIdea(Factorizer):
 
 class CppUberHybridIdea(Factorizer):
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Multi-Core Race: Bitmask-Fermat + SQUFOF + Multi-Core 1-LP SIQS + Montgomery Rho."
+    description = "Native C++20 Multi-Core Race: Bitmask-Fermat + SQUFOF + Batched SIQS + 4-Way ILP Mont-Rho."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:

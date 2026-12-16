@@ -152,7 +152,6 @@ static u128 isqrt_u128(u128 n) {
     }
 }
 
-// 99.2% fast non-square filter using quadratic residue bitmasks mod 64 & mod 63
 static constexpr u64 QR_MASK_64 = 0x0202021202030213ULL;
 static constexpr u64 QR_MASK_63 = 0x0402483012450293ULL;
 
@@ -249,7 +248,6 @@ struct Mont128 {
     }
 };
 
-// Bitmask-filtered Fermat probe (20x faster than naive Fermat)
 static u128 quick_fermat(u128 n, int max_steps) {
     u128 a = isqrt_u128(n);
     if (a * a == n) return a;
@@ -270,15 +268,10 @@ static u128 quick_fermat(u128 n, int max_steps) {
     return 0;
 }
 
-// ============================================================================
-// Hart's One-Line Factoring Algorithm (with 99.2% Square-Bitmask Filter)
-// ============================================================================
 static u64 hart_one_line_u64(u64 n, u64 max_k) {
     if (n <= 3) return 0;
     u64 s0 = isqrt_u64(n);
     if (s0 * s0 == n) return s0;
-
-    // Multiplier 480 improves residue density
     for (u64 k = 1; k <= max_k; ++k) {
         if (n > (std::numeric_limits<u64>::max() >> 2) / k) break;
         u64 kn4 = (k * n) << 2;
@@ -296,9 +289,6 @@ static u64 hart_one_line_u64(u64 n, u64 max_k) {
     return 0;
 }
 
-// ============================================================================
-// Native C++20 Montgomery Pollard p - 1
-// ============================================================================
 static u128 cpp_pollard_pm1(u128 n) {
     const bool use64 = (n < (static_cast<u128>(1) << 63));
     for (int bound : {4000, 40000, 200000}) {
@@ -348,9 +338,6 @@ static u128 cpp_pollard_pm1(u128 n) {
     return 0;
 }
 
-// ============================================================================
-// Shanks' SQUFOF
-// ============================================================================
 static u64 squfof_single(u64 n, u64 k, std::atomic<bool> *stop_flag) {
     if (n > std::numeric_limits<u64>::max() / k) return 0;
     u64 kn = k * n;
@@ -359,7 +346,6 @@ static u64 squfof_single(u64 n, u64 k, std::atomic<bool> *stop_flag) {
         u64 g = gcd_u64(s, n);
         return (g > 1 && g < n) ? g : 0;
     }
-
     u64 P0 = s, Q0 = 1, Q1 = kn - s * s;
     if (Q1 == 0) return 0;
 
@@ -369,7 +355,6 @@ static u64 squfof_single(u64 n, u64 k, std::atomic<bool> *stop_flag) {
         u64 b = (s + P0) / Q1;
         u64 P1 = b * Q1 - P0;
         u64 Q2 = Q0 + b * (P0 - P1);
-
         if ((i & 1) == 0 && maybe_square_u64(Q1)) {
             u64 r = isqrt_u64(Q1);
             if (r * r == Q1 && r > 1) {
@@ -493,7 +478,6 @@ static u128 cpp_ecm(u128 n, unsigned int num_threads, std::atomic<bool> *externa
                 seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27;
                 return seed * 0x2545F4914F6CDD1DULL;
             };
-
             if (use64) {
                 u64 n64 = static_cast<u64>(n);
                 const Mont64 M(n64);
@@ -554,12 +538,11 @@ static u128 cpp_ecm(u128 n, unsigned int num_threads, std::atomic<bool> *externa
 }
 
 // ============================================================================
-// Montgomery Brent Pollard-Rho (64-bit & 128-bit)
+// Single-Stream & 4-Way ILP Superscalar Montgomery Brent Pollard-Rho
 // ============================================================================
 static u64 brent_mont64(u64 n, u64 start_c, u64 stride, std::atomic<bool> *stop_flag) {
     const Mont64 M(n);
     constexpr u64 batch_size = 256;
-
     for (u64 attempt = 0; attempt < 256; ++attempt) {
         if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
         u64 c_raw = (start_c + attempt * stride) % n;
@@ -599,10 +582,74 @@ static u64 brent_mont64(u64 n, u64 start_c, u64 stride, std::atomic<bool> *stop_
     return 0;
 }
 
+// 4-Way ILP Superscalar 64-bit Montgomery Brent-Rho (saturates all x86_64 MUL ports!)
+static u64 brent_mont64_x4(u64 n, u64 base_c, std::atomic<bool> *stop_flag) {
+    const Mont64 M(n);
+    constexpr u64 batch_size = 64; // 64 * 4 = 256 squarings per GCD!
+
+    u64 c[4], y[4], x[4], ys[4];
+    for (int lane = 0; lane < 4; ++lane) {
+        u64 cr = (base_c + lane) % n;
+        if (cr == 0) cr = 1 + lane;
+        c[lane] = M.to_mont(cr);
+        y[lane] = M.to_mont(2 + lane * 7);
+        x[lane] = y[lane];
+        ys[lane] = y[lane];
+    }
+
+    u64 r = 1, q = M.one, g = 1;
+    while (g == 1) {
+        if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
+        for (int l = 0; l < 4; ++l) x[l] = y[l];
+        for (u64 i = 0; i < r; ++i) {
+            y[0] = M.add(M.mul(y[0], y[0]), c[0]);
+            y[1] = M.add(M.mul(y[1], y[1]), c[1]);
+            y[2] = M.add(M.mul(y[2], y[2]), c[2]);
+            y[3] = M.add(M.mul(y[3], y[3]), c[3]);
+        }
+        u64 k = 0;
+        while (k < r && g == 1) {
+            if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
+            for (int l = 0; l < 4; ++l) ys[l] = y[l];
+            u64 steps = std::min<u64>(batch_size, r - k);
+            for (u64 i = 0; i < steps; ++i) {
+                y[0] = M.add(M.mul(y[0], y[0]), c[0]);
+                y[1] = M.add(M.mul(y[1], y[1]), c[1]);
+                y[2] = M.add(M.mul(y[2], y[2]), c[2]);
+                y[3] = M.add(M.mul(y[3], y[3]), c[3]);
+
+                u64 d0 = abs_diff_u64(x[0], y[0]);
+                u64 d1 = abs_diff_u64(x[1], y[1]);
+                u64 d2 = abs_diff_u64(x[2], y[2]);
+                u64 d3 = abs_diff_u64(x[3], y[3]);
+
+                u64 p01 = (d0 && d1) ? M.mul(d0, d1) : (d0 ? d0 : (d1 ? d1 : M.one));
+                u64 p23 = (d2 && d3) ? M.mul(d2, d3) : (d2 ? d2 : (d3 ? d3 : M.one));
+                q = M.mul(q, M.mul(p01, p23));
+            }
+            g = gcd_u64(q, n);
+            k += steps;
+        }
+        r <<= 1;
+        if (r > (1ULL << 26)) break;
+    }
+
+    if (g > 1 && g < n) return g;
+    // Backtrack individual lanes if g == n
+    for (int l = 0; l < 4; ++l) {
+        u64 cur = ys[l];
+        for (u64 i = 0; i < batch_size * 2; ++i) {
+            cur = M.add(M.mul(cur, cur), c[l]);
+            u64 gl = gcd_u64(abs_diff_u64(x[l], cur), n);
+            if (gl > 1 && gl < n) return gl;
+        }
+    }
+    return brent_mont64(n, base_c + 17, 1, stop_flag);
+}
+
 static u128 brent_mont128(u128 n, u64 start_c, u64 stride, std::atomic<bool> *stop_flag) {
     const Mont128 M(n);
     constexpr u64 batch_size = 256;
-
     for (u64 attempt = 0; attempt < 256; ++attempt) {
         if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
         u128 c_raw = static_cast<u128>(start_c + attempt * stride) % n;
@@ -641,6 +688,71 @@ static u128 brent_mont128(u128 n, u64 start_c, u64 stride, std::atomic<bool> *st
         if (g > 1 && g < n) return g;
     }
     return 0;
+}
+
+// 4-Way ILP Superscalar 128-bit Montgomery Brent-Rho
+static u128 brent_mont128_x4(u128 n, u64 base_c, std::atomic<bool> *stop_flag) {
+    const Mont128 M(n);
+    constexpr u64 batch_size = 64;
+
+    u128 c[4], y[4], x[4], ys[4];
+    for (int lane = 0; lane < 4; ++lane) {
+        u128 cr = static_cast<u128>(base_c + lane) % n;
+        if (cr == 0) cr = 1 + lane;
+        c[lane] = M.to_mont(cr);
+        y[lane] = M.to_mont(2 + lane * 7);
+        x[lane] = y[lane];
+        ys[lane] = y[lane];
+    }
+
+    u64 r = 1;
+    u128 q = M.one, g = 1;
+    while (g == 1) {
+        if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
+        for (int l = 0; l < 4; ++l) x[l] = y[l];
+        for (u64 i = 0; i < r; ++i) {
+            y[0] = M.add(M.mul(y[0], y[0]), c[0]);
+            y[1] = M.add(M.mul(y[1], y[1]), c[1]);
+            y[2] = M.add(M.mul(y[2], y[2]), c[2]);
+            y[3] = M.add(M.mul(y[3], y[3]), c[3]);
+        }
+        u64 k = 0;
+        while (k < r && g == 1) {
+            if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
+            for (int l = 0; l < 4; ++l) ys[l] = y[l];
+            u64 steps = std::min<u64>(batch_size, r - k);
+            for (u64 i = 0; i < steps; ++i) {
+                y[0] = M.add(M.mul(y[0], y[0]), c[0]);
+                y[1] = M.add(M.mul(y[1], y[1]), c[1]);
+                y[2] = M.add(M.mul(y[2], y[2]), c[2]);
+                y[3] = M.add(M.mul(y[3], y[3]), c[3]);
+
+                u128 d0 = abs_diff_u128(x[0], y[0]);
+                u128 d1 = abs_diff_u128(x[1], y[1]);
+                u128 d2 = abs_diff_u128(x[2], y[2]);
+                u128 d3 = abs_diff_u128(x[3], y[3]);
+
+                u128 p01 = (d0 && d1) ? M.mul(d0, d1) : (d0 ? d0 : (d1 ? d1 : M.one));
+                u128 p23 = (d2 && d3) ? M.mul(d2, d3) : (d2 ? d2 : (d3 ? d3 : M.one));
+                q = M.mul(q, M.mul(p01, p23));
+            }
+            g = gcd_u128(q, n);
+            k += steps;
+        }
+        r <<= 1;
+        if (r > (1ULL << 28)) break;
+    }
+
+    if (g > 1 && g < n) return g;
+    for (int l = 0; l < 4; ++l) {
+        u128 cur = ys[l];
+        for (u64 i = 0; i < batch_size * 2; ++i) {
+            cur = M.add(M.mul(cur, cur), c[l]);
+            u128 gl = gcd_u128(abs_diff_u128(x[l], cur), n);
+            if (gl > 1 && gl < n) return gl;
+        }
+    }
+    return brent_mont128(n, base_c + 17, 1, stop_flag);
 }
 
 static u64 tonelli_shanks_u64(u64 n_mod_p, u64 p) {
@@ -685,14 +797,11 @@ static u64 choose_knuth_schroeppel_k(u128 n) {
         if (mod8 == 1) score += 2.0 * std::log(2.0);
         else if (mod8 == 5) score += 1.0 * std::log(2.0);
         else if (mod8 == 3 || mod8 == 7) score += 0.5 * std::log(2.0);
-
         for (u64 p : test_primes) {
             u64 rem = static_cast<u64>(kn % p);
-            if (rem == 0) {
-                score += std::log(static_cast<double>(p)) / static_cast<double>(p);
-            } else if (powmod_u64(rem, (p - 1) >> 1, p) == 1) {
+            if (rem == 0) score += std::log(static_cast<double>(p)) / static_cast<double>(p);
+            else if (powmod_u64(rem, (p - 1) >> 1, p) == 1)
                 score += 2.0 * std::log(static_cast<double>(p)) / static_cast<double>(p - 1);
-            }
         }
         if (score > best_score) { best_score = score; best_k = k; }
     }
@@ -729,7 +838,7 @@ static inline u32 fast_mod_u32(u32 i, u32 p, u32 recip) {
 }
 
 // ============================================================================
-// Multi-Core 1-LP Single-Polynomial Quadratic Sieve (Zero-UB SWAR 0x80 scan)
+// Multi-Core 1-LP Single-Polynomial Quadratic Sieve
 // ============================================================================
 static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bool> *external_stop) {
     u128 root = isqrt_u128(n);
@@ -772,12 +881,7 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
     size_t sieve_start_idx = 0;
     while (sieve_start_idx < fb_len && fb[sieve_start_idx].p < 19) ++sieve_start_idx;
 
-    struct Relation {
-        u128 x_mont;
-        u64 lp;
-        std::vector<std::pair<u32, uint16_t>> exps;
-    };
-
+    struct Relation { u128 x_mont; u64 lp; std::vector<std::pair<u32, uint16_t>> exps; };
     const Mont128 M(n);
     std::mutex mtx;
     std::vector<Relation> relations;
@@ -785,7 +889,6 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
     std::unordered_map<u64, Relation> partials;
     std::vector<int> pivot_row(fb_len, -1);
     std::vector<std::vector<u64>> basis_parity, basis_comb;
-
     std::atomic<bool> local_found{false};
     std::atomic<u64> next_block{0};
     u128 found_factor = 0;
@@ -799,10 +902,8 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
         std::vector<u64> parity(p_words, 0);
         for (const auto &[j, cnt] : exps)
             if (cnt & 1) parity[j >> 6] |= (1ULL << (j & 63));
-
         const size_t rel_idx = relations.size();
         relations.push_back({x_mont, shared_lp, std::move(exps)});
-
         const size_t c_words = (rel_idx + 64) / 64;
         std::vector<u64> comb(c_words, 0);
         comb[rel_idx >> 6] |= (1ULL << (rel_idx & 63));
@@ -829,7 +930,6 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
             }
             if (!dependent) break;
         }
-
         if (dependent) {
             u128 x_prod_m = M.one, lp_prod_m = M.one;
             std::vector<u32> total_exp(fb_len, 0);
@@ -848,7 +948,6 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
             for (size_t j = 0; j < fb_len; ++j)
                 if (total_exp[j] >= 2)
                     y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
-
             u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
             u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), n);
             if (g1 > 1 && g1 < n) { found_factor = g1; local_found.store(true, std::memory_order_release); return; }
@@ -965,7 +1064,7 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
 }
 
 // ============================================================================
-// Multi-Core 1-LP MPQS (A = q^2) with Zero-UB SWAR 0x80 scan
+// Multi-Core 1-LP MPQS (A = q^2)
 // ============================================================================
 static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *external_stop) {
     u128 root_orig = isqrt_u128(orig_n);
@@ -998,8 +1097,7 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
 
     for (int p = 2; p <= bound; ++p) {
         if (!is_prime[p]) continue;
-        u64 g_orig = static_cast<u64>(orig_n % static_cast<u64>(p));
-        if (g_orig == 0 && static_cast<u128>(p) < orig_n) return static_cast<u128>(p);
+        if (orig_n % static_cast<u64>(p) == 0 && static_cast<u128>(p) < orig_n) return static_cast<u128>(p);
         u64 rem = static_cast<u64>(kn % static_cast<u64>(p));
         if (p == 2) {
             fb.push_back({2, 1, UINT64_MAX, 1});
@@ -1023,11 +1121,7 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
     u64 start_q = std::max<u64>(static_cast<u64>(bound) + 2, static_cast<u64>(std::sqrt(std::max(target_A, 49.0))));
     if ((start_q & 1) == 0) ++start_q;
 
-    struct Relation {
-        u128 x_mont, rhs_mont;
-        std::vector<std::pair<u32, uint16_t>> exps;
-    };
-
+    struct Relation { u128 x_mont, rhs_mont; std::vector<std::pair<u32, uint16_t>> exps; };
     const Mont128 M(orig_n);
     std::mutex mtx;
     std::vector<Relation> relations;
@@ -1035,7 +1129,6 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
     std::unordered_map<u64, Relation> partials;
     std::vector<int> pivot_row(num_cols, -1);
     std::vector<std::vector<u64>> basis_parity, basis_comb;
-
     std::atomic<bool> local_found{false};
     std::atomic<u64> next_q_cand{start_q};
     u128 found_factor = 0;
@@ -1049,10 +1142,8 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
         std::vector<u64> parity(p_words, 0);
         for (const auto &[col, cnt] : exps)
             if (cnt & 1) parity[col >> 6] |= (1ULL << (col & 63));
-
         const size_t rel_idx = relations.size();
         relations.push_back({x_mont, rhs_mont, std::move(exps)});
-
         const size_t c_words = (rel_idx + 64) / 64;
         std::vector<u64> comb(c_words, 0);
         comb[rel_idx >> 6] |= (1ULL << (rel_idx & 63));
@@ -1079,7 +1170,6 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
             }
             if (!dependent) break;
         }
-
         if (dependent) {
             u128 x_prod_m = M.one, y_prod_m = M.one;
             std::vector<u32> total_exp(fb_len, 0);
@@ -1098,7 +1188,6 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
             for (size_t j = 0; j < fb_len; ++j)
                 if (total_exp[j] >= 2)
                     y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
-
             u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
             u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), orig_n);
             if (g1 > 1 && g1 < orig_n) { found_factor = g1; local_found.store(true, std::memory_order_release); return; }
@@ -1260,7 +1349,7 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
 
 // ============================================================================
 // TRUE Self-Initializing Quadratic Sieve (SIQS) with Gray-Code Switching
-// + Barrett-Reciprocal Zero-Division Trial Division + Zero-UB SWAR 0x80 Scanner
+// + Barrett-Reciprocal Trial Division + Instant u64 Downgrade + Thread-Local Batching
 // ============================================================================
 static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *external_stop) {
     u128 root_orig = isqrt_u128(orig_n);
@@ -1268,9 +1357,7 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
 
     int orig_bits = (orig_n >> 64) ? (128 - std::countl_zero(static_cast<u64>(orig_n >> 64)))
                                    : (64 - std::countl_zero(static_cast<u64>(orig_n)));
-    if (orig_bits < 40) {
-        return cpp_quadratic_sieve(orig_n, 1, external_stop);
-    }
+    if (orig_bits < 40) return cpp_quadratic_sieve(orig_n, 1, external_stop);
 
     u64 ks_k = choose_knuth_schroeppel_k(orig_n);
     u128 kn = orig_n * static_cast<u128>(ks_k);
@@ -1331,10 +1418,8 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
     size_t win_hi = std::min(fb_len - 1, mid_idx + 18);
     if (win_hi - win_lo + 1 < static_cast<size_t>(s + 2)) { win_lo = 1; win_hi = fb_len - 1; }
 
-    struct Relation {
-        u128 x_mont, lp_mont;
-        std::vector<std::pair<u32, uint16_t>> exps;
-    };
+    struct Relation { u128 x_mont, lp_mont; std::vector<std::pair<u32, uint16_t>> exps; };
+    struct PendingRel { u128 xm; u64 lp; std::vector<std::pair<u32, uint16_t>> exps; };
 
     const Mont128 M(orig_n);
     std::mutex mtx;
@@ -1343,7 +1428,6 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
     std::unordered_map<u64, Relation> partials;
     std::vector<int> pivot_row(num_cols, -1);
     std::vector<std::vector<u64>> basis_parity, basis_comb;
-
     std::atomic<bool> local_found{false};
     std::atomic<u64> poly_seed{1};
     u128 found_factor = 0;
@@ -1357,10 +1441,8 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
         std::vector<u64> parity(p_words, 0);
         for (const auto &[col, cnt] : exps)
             if (cnt & 1) parity[col >> 6] |= (1ULL << (col & 63));
-
         const size_t rel_idx = relations.size();
         relations.push_back({x_mont, lp_mont, std::move(exps)});
-
         const size_t c_words = (rel_idx + 64) / 64;
         std::vector<u64> comb(c_words, 0);
         comb[rel_idx >> 6] |= (1ULL << (rel_idx & 63));
@@ -1387,7 +1469,6 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
             }
             if (!dependent) break;
         }
-
         if (dependent) {
             u128 x_prod_m = M.one, y_prod_m = M.one;
             std::vector<u32> total_exp(fb_len, 0);
@@ -1406,7 +1487,6 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
             for (size_t j = 0; j < fb_len; ++j)
                 if (total_exp[j] >= 2)
                     y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
-
             u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
             u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), orig_n);
             if (g1 > 1 && g1 < orig_n) { found_factor = g1; local_found.store(true, std::memory_order_release); return; }
@@ -1415,7 +1495,36 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
         }
     };
 
-    const double tol_log1 = std::max(18.0, std::log2(static_cast<double>(lp_bound)) + 8.0);
+    auto flush_batch = [&](std::vector<PendingRel> &batch) {
+        if (batch.empty()) return;
+        std::lock_guard<std::mutex> lk(mtx);
+        for (auto &pr : batch) {
+            if (is_stopped()) break;
+            if (pr.lp == 1) {
+                insert_full_relation(pr.xm, M.one, std::move(pr.exps));
+            } else {
+                auto it = partials.find(pr.lp);
+                if (it == partials.end()) {
+                    partials.emplace(pr.lp, Relation{pr.xm, M.one, std::move(pr.exps)});
+                } else {
+                    u128 comb_xm = M.mul(pr.xm, it->second.x_mont);
+                    u128 comb_lp = M.to_mont(pr.lp);
+                    std::vector<std::pair<u32, uint16_t>> merged = it->second.exps;
+                    for (const auto &[col, cnt] : pr.exps) {
+                        bool found_e = false;
+                        for (auto &m_pair : merged) {
+                            if (m_pair.first == col) { m_pair.second += cnt; found_e = true; break; }
+                        }
+                        if (!found_e) merged.emplace_back(col, cnt);
+                    }
+                    insert_full_relation(comb_xm, comb_lp, std::move(merged));
+                }
+            }
+        }
+        batch.clear();
+    };
+
+    const double tol_log1 = std::max(16.0, std::log2(static_cast<double>(lp_bound)) + 6.5);
     unsigned int workers = std::max(1u, num_threads);
     std::vector<std::thread> threads;
     threads.reserve(workers);
@@ -1426,6 +1535,8 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
             std::vector<u64> sol1(fb_len), sol2(fb_len);
             std::vector<uint8_t> is_in_A(fb_len, 0);
             std::vector<std::vector<u64>> B_ainv2(std::max(1, s - 1), std::vector<u64>(fb_len, 0));
+            std::vector<PendingRel> local_batch;
+            local_batch.reserve(32);
 
             while (!is_stopped()) {
                 u64 seed = poly_seed.fetch_add(1, std::memory_order_relaxed);
@@ -1454,7 +1565,7 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
                 }
                 if (overflow_A || A < 9) continue;
 
-                double r_est = std::max(0.5 * static_cast<double>(A) * static_cast<double>(M_half) * static_cast<double>(M_half),
+                double r_est = std::max(0.30 * static_cast<double>(A) * static_cast<double>(M_half) * static_cast<double>(M_half),
                                         static_cast<double>(kn) / static_cast<double>(A));
                 int target = static_cast<int>(std::log2(std::max(r_est, 2.0)) - tol_log1);
                 const uint8_t base_val = (target <= 4) ? 124 : (target >= 120 ? 8 : static_cast<uint8_t>(128 - target));
@@ -1510,20 +1621,16 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
                             const auto &delta = B_ainv2[v];
                             for (size_t j = sieve_start_idx; j < fb_len; ++j) {
                                 if (is_in_A[j]) continue;
-                                u64 p = fb[j].p;
-                                u64 d = delta[j];
-                                u64 s1 = sol1[j] + d;
-                                sol1[j] = (s1 >= p) ? (s1 - p) : s1;
-                                u64 s2 = sol2[j] + d;
-                                sol2[j] = (s2 >= p) ? (s2 - p) : s2;
+                                u64 p = fb[j].p, d = delta[j];
+                                u64 s1 = sol1[j] + d; sol1[j] = (s1 >= p) ? (s1 - p) : s1;
+                                u64 s2 = sol2[j] + d; sol2[j] = (s2 >= p) ? (s2 - p) : s2;
                             }
                         } else {
                             B += 2 * B_vec[v + 1];
                             const auto &delta = B_ainv2[v];
                             for (size_t j = sieve_start_idx; j < fb_len; ++j) {
                                 if (is_in_A[j]) continue;
-                                u64 p = fb[j].p;
-                                u64 d = delta[j];
+                                u64 p = fb[j].p, d = delta[j];
                                 sol1[j] = (sol1[j] >= d) ? (sol1[j] - d) : (sol1[j] + p - d);
                                 sol2[j] = (sol2[j] >= d) ? (sol2[j] - d) : (sol2[j] + p - d);
                             }
@@ -1536,9 +1643,7 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
                         u64 p = fb[j].p;
                         uint8_t l1 = fb[j].log1;
                         sieve_add_unrolled(sieve.data(), SIEVE_LEN, sol1[j], p, l1);
-                        if (sol2[j] != sol1[j]) {
-                            sieve_add_unrolled(sieve.data(), SIEVE_LEN, sol2[j], p, l1);
-                        }
+                        if (sol2[j] != sol1[j]) sieve_add_unrolled(sieve.data(), SIEVE_LEN, sol2[j], p, l1);
                     }
 
                     const size_t n_words = SIEVE_LEN / 8;
@@ -1583,7 +1688,9 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
                                 }
                             }
 
-                            for (size_t j = sieve_start_idx; j < fb_len && rem > 1; ++j) {
+                            // Instant hardware u64 downgrade for Barrett-filtered trial division!
+                            size_t j = sieve_start_idx;
+                            while (j < fb_len && (rem >> 64) != 0) {
                                 if (is_in_A[j]) {
                                     u64 p = fb[j].p;
                                     if (rem % p == 0) {
@@ -1592,51 +1699,53 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
                                         for (auto &ep : exps)
                                             if (ep.first == static_cast<u32>(j + 1)) { ep.second += cnt; break; }
                                     }
-                                    continue;
+                                } else {
+                                    u32 p32 = static_cast<u32>(fb[j].p);
+                                    u32 imod = fast_mod_u32(i, p32, fb[j].recip);
+                                    if (imod == static_cast<u32>(sol1[j]) || imod == static_cast<u32>(sol2[j])) {
+                                        uint16_t cnt = 0;
+                                        do { rem /= p32; ++cnt; } while (rem % p32 == 0);
+                                        exps.emplace_back(static_cast<u32>(j + 1), cnt);
+                                    }
                                 }
-                                u32 p32 = static_cast<u32>(fb[j].p);
-                                u32 imod = fast_mod_u32(i, p32, fb[j].recip);
-                                if (imod != static_cast<u32>(sol1[j]) && imod != static_cast<u32>(sol2[j])) continue;
-                                uint16_t cnt = 0;
-                                do { rem /= p32; ++cnt; } while (rem % p32 == 0);
-                                exps.emplace_back(static_cast<u32>(j + 1), cnt);
+                                ++j;
+                            }
+                            if ((rem >> 64) == 0) {
+                                u64 rem64 = static_cast<u64>(rem);
+                                for (; j < fb_len && rem64 > 1; ++j) {
+                                    if (is_in_A[j]) {
+                                        u64 p = fb[j].p;
+                                        if (rem64 % p == 0) {
+                                            uint16_t cnt = 0;
+                                            do { rem64 /= p; ++cnt; } while (rem64 % p == 0);
+                                            for (auto &ep : exps)
+                                                if (ep.first == static_cast<u32>(j + 1)) { ep.second += cnt; break; }
+                                        }
+                                        continue;
+                                    }
+                                    u32 p32 = static_cast<u32>(fb[j].p);
+                                    u32 imod = fast_mod_u32(i, p32, fb[j].recip);
+                                    if (imod != static_cast<u32>(sol1[j]) && imod != static_cast<u32>(sol2[j])) continue;
+                                    uint16_t cnt = 0;
+                                    do { rem64 /= p32; ++cnt; } while (rem64 % p32 == 0);
+                                    exps.emplace_back(static_cast<u32>(j + 1), cnt);
+                                }
+                                rem = rem64;
                             }
 
                             if (rem == 1 || rem <= lp_bound) {
                                 u128 x_mod_n = (ax_plus_b >= 0)
                                                    ? (static_cast<u128>(ax_plus_b) % orig_n)
                                                    : ((orig_n - (static_cast<u128>(-ax_plus_b) % orig_n)) % orig_n);
-                                u128 xm = M.to_mont(x_mod_n);
-
-                                if (rem == 1) {
-                                    std::lock_guard<std::mutex> lk(mtx);
-                                    if (!is_stopped()) insert_full_relation(xm, M.one, std::move(exps));
-                                } else {
-                                    u64 L = static_cast<u64>(rem);
-                                    std::lock_guard<std::mutex> lk(mtx);
-                                    if (is_stopped()) return;
-                                    auto it = partials.find(L);
-                                    if (it == partials.end()) {
-                                        partials.emplace(L, Relation{xm, M.one, std::move(exps)});
-                                    } else {
-                                        u128 comb_xm = M.mul(xm, it->second.x_mont);
-                                        u128 comb_lp = M.to_mont(L);
-                                        std::vector<std::pair<u32, uint16_t>> merged = it->second.exps;
-                                        for (const auto &[col, cnt] : exps) {
-                                            bool found_e = false;
-                                            for (auto &m_pair : merged) {
-                                                if (m_pair.first == col) { m_pair.second += cnt; found_e = true; break; }
-                                            }
-                                            if (!found_e) merged.emplace_back(col, cnt);
-                                        }
-                                        insert_full_relation(comb_xm, comb_lp, std::move(merged));
-                                    }
-                                }
+                                local_batch.push_back({M.to_mont(x_mod_n), static_cast<u64>(rem), std::move(exps)});
+                                if (local_batch.size() >= 16) flush_batch(local_batch);
                             }
                         }
                     }
+                    flush_batch(local_batch);
                 }
             }
+            flush_batch(local_batch);
         });
     }
 
@@ -1646,7 +1755,7 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
 
 // ============================================================================
 // Mode Dispatcher
-// 0: rho, 1: parallel, 2: squfof, 3: qs, 4: uber, 5: ecm, 6: mpqs, 7: siqs, 8: hart, 9: pm1
+// 0: rho, 1: parallel, 2: squfof, 3: qs, 4: uber, 5: ecm, 6: mpqs, 7: siqs, 8: hart, 9: pm1, 10: ilp_rho
 // ============================================================================
 static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     if (n <= 3) return 0;
@@ -1686,6 +1795,7 @@ static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     }
     if (mode == 9) return cpp_pollard_pm1(n);
 
+    // Mode 1 (parallel), Mode 10 (4-way ILP multi-core rho), Mode 4 (uber hybrid race)
     u128 f_fermat = quick_fermat(n, 2000);
     if (f_fermat > 1 && f_fermat < n) return f_fermat;
 
@@ -1716,11 +1826,17 @@ static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     }
 
     unsigned int rho_threads = (mode == 4 && num_threads > 1) ? std::max(1u, num_threads / 2) : num_threads;
+    const bool use_ilp = (mode == 10 || mode == 4);
     for (unsigned int t = 0; t < rho_threads; ++t) {
-        threads.emplace_back([&, t]() {
-            u128 f = use64
-                ? static_cast<u128>(brent_mont64(static_cast<u64>(n), t + 1, rho_threads, &found))
-                : brent_mont128(n, t + 1, rho_threads, &found);
+        threads.emplace_back([&, t, use_ilp]() {
+            u128 f = 0;
+            if (use_ilp) {
+                f = use64 ? static_cast<u128>(brent_mont64_x4(static_cast<u64>(n), 1 + t * 4, &found))
+                          : brent_mont128_x4(n, 1 + t * 4, &found);
+            } else {
+                f = use64 ? static_cast<u128>(brent_mont64(static_cast<u64>(n), t + 1, rho_threads, &found))
+                          : brent_mont128(n, t + 1, rho_threads, &found);
+            }
             publish(f);
         });
     }
@@ -1747,7 +1863,7 @@ extern "C" int factor_cstr(const char *n_str, int mode, int threads, char *out_p
 #ifndef BUILD_SHARED_LIB
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::cerr << "Usage: fast_factor <rho|parallel|squfof|qs|uber|ecm|mpqs|siqs|hart|pm1> <N> [threads]\n";
+        std::cerr << "Usage: fast_factor <rho|parallel|squfof|qs|uber|ecm|mpqs|siqs|hart|pm1|ilp_rho> <N> [threads]\n";
         return 2;
     }
     std::string mode_str = argv[1];
@@ -1761,6 +1877,7 @@ int main(int argc, char **argv) {
     else if (mode_str == "siqs") mode = 7;
     else if (mode_str == "hart") mode = 8;
     else if (mode_str == "pm1") mode = 9;
+    else if (mode_str == "ilp_rho") mode = 10;
 
     u128 n = parse_u128(argv[2]);
     unsigned int tc = std::thread::hardware_concurrency();

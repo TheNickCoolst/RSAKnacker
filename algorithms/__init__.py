@@ -4,6 +4,7 @@ from algorithms.base import Factorizer
 from algorithms.cpp_factorizers import (
     CppEcmIdea,
     CppHartIdea,
+    CppIlpRhoIdea,
     CppMpqsIdea,
     CppParallelRhoIdea,
     CppPm1Idea,
@@ -34,6 +35,7 @@ ALGORITHMS: dict[str, Factorizer] = {
     "cpp_pollard_rho": CppPollardRhoFactorizer(),
     "idea_hybrid_v1": HybridPortfolioIdeaV1(),
     "idea_cpp_parallel_rho": CppParallelRhoIdea(),
+    "idea_cpp_ilp_rho": CppIlpRhoIdea(),
     "idea_cpp_squfof": CppSqufofIdea(),
     "idea_cpp_hart": CppHartIdea(),
     "idea_cpp_pm1": CppPm1Idea(),
