@@ -1,0 +1,5 @@
+__pycache__/
+.pytest_cache/
+/native/fast_factor
+/native/libfast_factor.so
+/results/

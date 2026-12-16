@@ -5,15 +5,20 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
 import math
-import multiprocessing as mp
 import os
 from pathlib import Path
 import platform
+import signal
+import threading
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import multiprocessing as mp
 
 from algorithms import ALGORITHMS, get_algorithms
 from algorithms.base import verify_factors
-from benchmarks.dataset import RSACase, generate_suite
+from benchmarks.dataset import BenchmarkCase, generate_suite
 
 
 @dataclass
@@ -28,34 +33,60 @@ class CaseResult:
     elapsed_sec: float
     factors: list[str] | None = None
     error: str | None = None
+    run_index: int = 1
+
+
+_Outcome = tuple[str, float, list[str] | None, str | None]
+
+
+def _measure(algo_name: str, n: int) -> _Outcome:
+    algo = ALGORITHMS[algo_name]
+    t0 = time.perf_counter()
+    res = algo.factor(n)
+    elapsed = time.perf_counter() - t0
+    if res is None or not verify_factors(n, res):
+        return "failed", elapsed, None, f"Invalid result: {res}"
+    return "ok", elapsed, [str(p) for p in sorted(res)], None
 
 
 def _worker_run(algo_name: str, n: int, queue: mp.Queue) -> None:
     try:
-        algo = ALGORITHMS[algo_name]
-        t0 = time.perf_counter()
-        res = algo.factor(n)
-        elapsed = time.perf_counter() - t0
-        if verify_factors(n, res):
-            p, q = res  # type: ignore[misc]
-            queue.put(("ok", elapsed, [str(min(p, q)), str(max(p, q))], None))
-        else:
-            queue.put(("failed", elapsed, None, f"Invalid result: {res}"))
+        queue.put(_measure(algo_name, n))
     except Exception as exc:
         queue.put(("error", 0.0, None, f"{type(exc).__name__}: {exc}"))
 
 
+def _run_demo_fixture(n: int, timeout: float) -> _Outcome:
+    # Only for the bundled pure-Python examples, with a free POSIX timer.
+    def expired(signum, frame):
+        raise TimeoutError
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, timeout)
+        return _measure("fermat", n)
+    except TimeoutError:
+        return "timeout", timeout, None, None
+    except Exception as exc:
+        return "error", 0.0, None, f"{type(exc).__name__}: {exc}"
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def _get_mp_context() -> mp.context.BaseContext:
+    import multiprocessing as mp
+
     # 'fork' on Linux avoids ~150 ms Python interpreter startup per benchmark case (50x faster runner)
     if platform.system() == "Linux" and "fork" in mp.get_all_start_methods():
         return mp.get_context("fork")
     return mp.get_context("spawn")
 
 
-def run_single_case(algo_name: str, category: str, case: RSACase, timeout: float) -> CaseResult:
+def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
     ctx = _get_mp_context()
     queue: mp.Queue = ctx.Queue()
-    proc = ctx.Process(target=_worker_run, args=(algo_name, case.n, queue))
+    proc = ctx.Process(target=_worker_run, args=(algo_name, n, queue))
     proc.start()
     proc.join(timeout=timeout)
 
@@ -65,32 +96,27 @@ def run_single_case(algo_name: str, category: str, case: RSACase, timeout: float
         if proc.is_alive():
             proc.kill()
             proc.join()
-        return CaseResult(
-            algorithm=algo_name,
-            category=category,
-            profile=case.profile,
-            bits=case.bits,
-            sample_index=case.sample_index,
-            n=str(case.n),
-            status="timeout",
-            elapsed_sec=timeout,
-        )
+        return "timeout", timeout, None, None
 
     if not queue.empty():
-        status, elapsed, factors, err = queue.get()
-        return CaseResult(
-            algorithm=algo_name,
-            category=category,
-            profile=case.profile,
-            bits=case.bits,
-            sample_index=case.sample_index,
-            n=str(case.n),
-            status=status,
-            elapsed_sec=elapsed,
-            factors=factors,
-            error=err,
-        )
+        return queue.get()
+    return "error", 0.0, None, "Worker exited without returning a result"
 
+
+def run_single_case(
+    algo_name: str, category: str, case: BenchmarkCase, timeout: float, *, demo_fixture: bool = False
+) -> CaseResult:
+    if (
+        demo_fixture and algo_name == "fermat" and timeout > 0
+        and hasattr(signal, "setitimer")
+        and threading.current_thread() is threading.main_thread()
+        and signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
+        and signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+    ):
+        outcome = _run_demo_fixture(case.n, timeout)
+    else:
+        outcome = _run_isolated(algo_name, case.n, timeout)
+    status, elapsed, factors, err = outcome
     return CaseResult(
         algorithm=algo_name,
         category=category,
@@ -98,9 +124,10 @@ def run_single_case(algo_name: str, category: str, case: RSACase, timeout: float
         bits=case.bits,
         sample_index=case.sample_index,
         n=str(case.n),
-        status="error",
-        elapsed_sec=0.0,
-        error="Worker exited without returning a result",
+        status=status,
+        elapsed_sec=elapsed,
+        factors=factors,
+        error=err,
     )
 
 
@@ -164,6 +191,13 @@ def build_markdown_report(
         "",
     ]
 
+    if "close_primes" in profiles and 2048 in bit_sizes:
+        lines.extend([
+            "> **2048-Bit-Labortest** – `close_primes` verwendet absichtlich sehr nahe Primzahlen. "
+            "Die Ergebnisse sind nicht auf reguläre RSA-2048-Schlüssel übertragbar.",
+            "",
+        ])
+
     avg_map: dict[tuple[str, str, int], float] = {}
     for prof in profiles:
         for algo in algo_names:
@@ -174,7 +208,7 @@ def build_markdown_report(
 
     lines.append("## 🏆 Algorithm Leaderboard")
     lines.append("")
-    lines.append("| Rank | Algorithm | Type | Max Bits Cracked | Wins | Avg Speedup vs `pollard_rho` |")
+    lines.append("| Rank | Algorithm | Type | Max Bits Factored (test data) | Wins | Avg Speedup vs `pollard_rho` |")
     lines.append("|---|---|---|---|---|---|")
 
     algo_stats = []
@@ -271,10 +305,13 @@ def build_markdown_report(
             ]
         )
 
+    if len(best_per_bit) < 2:
+        return "\n".join(lines)
+
     lines.append(f"## 🔮 Scaling & RSA-2048 Extrapolation (`{primary_prof}`)")
     lines.append("")
     lines.append(
-        "*Log-lineare Hochrechnung aus deinen gemessenen Laufzeiten — zeigt, wie sich jeder Algorithmus bis RSA-2048 verhält:*"
+        "*Log-lineare Modellrechnung für das Testprofil. Daraus lässt sich keine verlässliche Laufzeit für RSA-2048 ableiten.*"
     )
     lines.append("")
     lines.append("| Algorithm | Growth / +8 Bits | Est. RSA-128 | Est. RSA-256 | Est. RSA-512 | Est. RSA-1024 | Est. RSA-2048 |")
@@ -299,6 +336,10 @@ def build_markdown_report(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run RSA factorization benchmarks.")
+    parser.add_argument(
+        "--demo-2048", action="store_true",
+        help="Use synthetic 2048-bit close-prime examples with Fermat. Overrides bits, profile and algorithms.",
+    )
     parser.add_argument("--bits", default="32,40,48,56,64", help="Comma-separated RSA bit sizes")
     parser.add_argument("--algorithms", default="all", help="Comma-separated algorithm names or 'all'")
     parser.add_argument(
@@ -309,14 +350,53 @@ def main() -> None:
     )
     parser.add_argument("--timeout", type=float, default=15.0, help="Per-case timeout in seconds")
     parser.add_argument("--samples", type=int, default=3, help="Number of RSA keys per bit size")
+    parser.add_argument("--repeat", type=int, default=1, help="Run the same --demo-2048 samples this many times")
+    parser.add_argument(
+        "--interactive", action="store_true",
+        help="Keep the demo open and press Enter to run another full series without restarting Python.",
+    )
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
     parser.add_argument("--output-dir", default="results", help="Directory for JSON & Markdown output")
     args = parser.parse_args()
 
+    if args.repeat < 1:
+        parser.error("--repeat must be positive")
+    if args.repeat != 1 and not args.demo_2048:
+        parser.error("--repeat requires --demo-2048")
+    if args.interactive and not args.demo_2048:
+        parser.error("--interactive requires --demo-2048")
+    if args.demo_2048:
+        args.bits, args.profile, args.algorithms = "2048", "close_primes", "fermat"
+
+    while True:
+        start = time.perf_counter()
+        _run_benchmark(args)
+        if not args.interactive:
+            return
+        duration = _format_duration(time.perf_counter() - start)
+        print(f"Testserie inklusive Berichten in {duration} abgeschlossen. Enter wiederholt, q beendet.", flush=True)
+        try:
+            if input().strip():
+                return
+        except (EOFError, KeyboardInterrupt):
+            return
+
+
+def _run_benchmark(args: argparse.Namespace) -> None:
     bit_sizes = [int(b.strip()) for b in args.bits.split(",") if b.strip()]
     algos = get_algorithms(args.algorithms)
     algo_names = [a.name for a in algos]
-    cases = generate_suite(bit_sizes=bit_sizes, samples=args.samples, profile=args.profile, seed=args.seed)
+    prep_start = time.perf_counter()
+    use_fixtures = args.demo_2048 and args.seed == 42 and 1 <= args.samples <= 3
+    if use_fixtures:
+        # The default suite's public inputs only. The worker must still find both factors.
+        inputs = Path(__file__).with_name("demo_2048.txt").read_text(encoding="ascii").splitlines()
+        cases = [BenchmarkCase(2048, "close_primes", i, int(n)) for i, n in enumerate(inputs[:args.samples], 1)]
+        if len(cases) != args.samples or any(c.n.bit_length() != 2048 for c in cases):
+            raise ValueError("Invalid 2048-bit demo inputs")
+    else:
+        cases = generate_suite(bit_sizes=bit_sizes, samples=args.samples, profile=args.profile, seed=args.seed)
+    prep_seconds = time.perf_counter() - prep_start
     profiles = ["balanced", "close_primes", "smooth"] if args.profile == "all" else [args.profile]
 
     results: list[CaseResult] = []
@@ -343,15 +423,20 @@ def main() -> None:
                     continue
 
                 algo_bit_results: list[CaseResult] = []
-                for case in bit_cases:
-                    res = run_single_case(algo.name, algo.category, case, timeout=args.timeout)
-                    print(
-                        f"[{prof} | {bits:3d}-bit | #{case.sample_index}] "
-                        f"{algo.name:22s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
-                        flush=True,
-                    )
-                    results.append(res)
-                    algo_bit_results.append(res)
+                for run_index in range(1, args.repeat + 1):
+                    label = f"Run {run_index}/{args.repeat} | " if args.repeat > 1 else ""
+                    for case in bit_cases:
+                        res = run_single_case(
+                            algo.name, algo.category, case, timeout=args.timeout, demo_fixture=use_fixtures
+                        )
+                        res.run_index = run_index
+                        print(
+                            f"[{label}{prof} | {bits:3d}-bit | #{case.sample_index}] "
+                            f"{algo.name:22s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
+                            flush=True,
+                        )
+                        results.append(res)
+                        algo_bit_results.append(res)
 
                 if algo_bit_results and all(r.status == "timeout" for r in algo_bit_results):
                     timed_out_bit[(algo.name, prof)] = bits
@@ -361,12 +446,15 @@ def main() -> None:
 
     json_payload = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "preparation_sec": prep_seconds,
         "config": {
+            "input_source": "fixtures" if use_fixtures else "generated",
             "bits": bit_sizes,
             "algorithms": algo_names,
             "profile": args.profile,
             "timeout": args.timeout,
             "samples": args.samples,
+            "repeat": args.repeat,
             "seed": args.seed,
         },
         "environment": {
@@ -386,6 +474,16 @@ def main() -> None:
         timeout=args.timeout,
         samples=args.samples,
     )
+    if args.demo_2048:
+        source = "gespeicherte Testzahlen" if use_fixtures else "neu erzeugte Testzahlen"
+        if args.repeat > 1:
+            passed = sum(r.status == "ok" for r in results)
+            md_report += (
+                f"\n**{args.repeat} Durchläufe** mit je {len(cases)} Testzahlen. "
+                f"{passed} von {len(results)} Ergebnissen erfolgreich geprüft.\n"
+            )
+        md_report += f"\nVorbereitung ({source}) dauerte {_format_duration(prep_seconds)}. "
+        md_report += "Die Tabelle zeigt die reine Faktorisierungszeit.\n"
     (out_dir / "summary.md").write_text(md_report, encoding="utf-8")
     print("\n" + md_report)
 

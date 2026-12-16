@@ -4,7 +4,7 @@ Ein modulares **Python + C++20** Benchmark- und Experimentier-Labor, um mit **Gi
 
 ## ⚡ Was drin steckt
 
-### 10 Algorithmen (Baselines + erste eigene Ideen)
+### Auswahl der Algorithmen
 | Algorithmus | Typ | Sprache | Stärke |
 |---|---|---|---|
 | `trial_division` | 📏 Baseline | Python | Referenz für kleine Bitlängen (`6k ± 1`) |
@@ -17,6 +17,7 @@ Ein modulares **Python + C++20** Benchmark- und Experimentier-Labor, um mit **Gi
 | `cpp_pollard_rho` | 📏 Baseline | **C++20** | 128-Bit Native Turbo-Baseline (`-O3 -march=native`) |
 | `idea_hybrid_v1` | 🧪 Idea | Python | Adaptives Portfolio (Wheel → Fermat → p-1 → 256-Batch Rho) |
 | `idea_cpp_parallel_rho` | 🧪 Idea | **C++20** | Multi-Core Race über alle CPU-Kerne + Instant-Fermat-Probe |
+| `idea_cpp_uber_hybrid` | 🧪 Idea | **C++20** | Prüft zuerst Fermat und Pollard p−1, nutzt danach je nach Größe Brent-Rho, SQUFOF oder MPQS |
 
 ### 📊 Automatische GitHub Actions Auswertung
 Jeder Lauf schreibt direkt in die **GitHub Actions Job Summary**:
@@ -32,7 +33,47 @@ Jeder Lauf schreibt direkt in die **GitHub Actions Job Summary**:
    - `quick`: `32,40,48,56` Bit (Sekunden-Check)
    - `standard`: `32,40,48,56,64,72` Bit (Standard-Vergleich)
    - `extreme`: `48,56,64,72,80,88,96` Bit (Härtetest für C++ Multi-Core, QS & ECM)
+   - `demo-2048` nutzt 2048-Bit-Laborbeispiele und legt `close_primes` und `fermat` fest.
 3. Optional: Profil (`balanced`, `close_primes`, `smooth`, `all`), einzelne Algorithmen oder Timeout anpassen.
+
+### 2048-Bit-Labortest lokal ausführen
+
+```bash
+python3 -m benchmarks.runner --demo-2048 --samples 3 --repeat 10
+```
+
+Mit `--repeat 10` startet Python einmal und prüft dieselben drei Testzahlen
+zehnmal. Jede der 30 Messungen steht mit `run_index` und `sample_index` in
+`results/latest.json`. Ohne `--repeat` läuft die Demo lokal einmal. In GitHub
+Actions sind für `demo-2048` zehn Durchläufe voreingestellt.
+
+Für mehrere Testserien hintereinander bleibt Python mit dieser Option geöffnet.
+
+```bash
+python3 -m benchmarks.runner --demo-2048 --repeat 10 --interactive
+```
+
+Die erste Serie startet sofort. Mit **Enter** berechnest und prüfst du alle
+30 Ergebnisse erneut. Mit **q** und **Enter** beendest du die Sitzung.
+Jede Serie ersetzt die beiden Berichte. Die angezeigte Serienzeit umfasst
+Vorbereitung, Berechnungen, Prüfung und Berichte. Der einmalige Python-Start
+und die Wartezeit auf die Eingabe sind darin nicht enthalten.
+
+Jede Testzahl ist das Produkt zweier absichtlich naher 1024-Bit-Primzahlen.
+Für den Standard-Seed 42 und bis zu drei Beispiele lädt der Runner die Produkte
+aus `benchmarks/demo_2048.txt`. Bei einem anderen Seed oder mehr Beispielen
+erzeugt er die komplette Serie neu. Fermat berechnet die Faktoren bei jedem Lauf.
+Auf macOS und Linux laufen die gespeicherten Beispiele bei freiem `SIGALRM`
+direkt im Hauptprozess. Andernfalls startet der Runner wie bisher für jedes
+Beispiel einen eigenen Prozess. Das Zeitlimit gilt in beiden Fällen pro Beispiel.
+Der Runner prüft das Ergebnis und protokolliert Vorbereitung und Faktorisierung
+getrennt in `results/latest.json` und `results/summary.md`. Die Messwerte gelten
+nur für diese künstlichen Beispiele und lassen sich nicht auf reguläre
+RSA-2048-Schlüssel übertragen.
+
+Die native C++-Engine unterstützt Eingaben bis 123 Bit. Ihr neuer p−1-Schnelltest
+hilft vor allem beim Profil `smooth`. Die Beschleunigung hängt vom Profil und
+der Bitlänge ab.
 
 ## 💡 Eigene Idee bauen & testen
 

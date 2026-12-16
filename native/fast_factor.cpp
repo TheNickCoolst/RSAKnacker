@@ -21,9 +21,10 @@ using i128 = __int128;
 static u128 parse_u128(const char *s) {
     u128 val = 0;
     for (; *s; ++s) {
-        if (*s >= '0' && *s <= '9') {
-            val = val * 10 + static_cast<u128>(*s - '0');
-        }
+        if (*s < '0' || *s > '9') return 0;
+        val = val * 10 + static_cast<u128>(*s - '0');
+        // Match the Python wrapper and reject oversized inputs before wraparound.
+        if (val >> 123) return 0;
     }
     return val;
 }
@@ -135,15 +136,9 @@ static inline u64 isqrt_u64(u64 n) {
 }
 
 static u128 isqrt_u128(u128 n) {
-    if (n == 0) return 0;
-    u128 x;
-    if (n >> 64) {
-        int bits = 128 - std::countl_zero(static_cast<u64>(n >> 64));
-        x = static_cast<u128>(1) << ((bits + 1) / 2);
-    } else {
-        int bits = 64 - std::countl_zero(static_cast<u64>(n));
-        x = static_cast<u128>(1) << ((bits + 1) / 2);
-    }
+    if (!(n >> 64)) return isqrt_u64(static_cast<u64>(n));
+    int bits = 128 - std::countl_zero(static_cast<u64>(n >> 64));
+    u128 x = static_cast<u128>(1) << ((bits + 1) / 2);
     while (true) {
         u128 y = (x + n / x) >> 1;
         if (y >= x) return x;
@@ -212,21 +207,35 @@ struct Mont128 {
     }
     inline u128 to_mont(u128 x) const { return mul(x % n, r2); }
     inline u128 from_mont(u128 x) const { return redc(0, x); }
-    inline u128 pow_mont(u128 base_m, u64 exp) const {
-        u128 res = one;
-        while (exp > 0) {
-            if (exp & 1) res = mul(res, base_m);
-            base_m = mul(base_m, base_m);
-            exp >>= 1;
-        }
-        return res;
-    }
 };
 
-static u128 quick_fermat(u128 n, int max_steps) {
-    u128 a = isqrt_u128(n);
-    if (a * a == n) return a;
-    a += 1;
+template <typename Mont, typename UInt>
+static inline UInt pow_mont(const Mont &M, UInt base_m, u64 exp) {
+    UInt res = M.one;
+    while (exp > 0) {
+        if (exp & 1) res = M.mul(res, base_m);
+        base_m = M.mul(base_m, base_m);
+        exp >>= 1;
+    }
+    return res;
+}
+
+// Bounded Pollard p-1 probe. Repeating the block covers higher powers
+// of the small primes without constructing a large exponent.
+template <typename Mont>
+static u128 quick_p_minus_one(const Mont &M) {
+    constexpr u64 block = 8ULL * 9 * 5 * 7 * 11 * 13 * 17 * 19 * 23 * 29 * 31 * 37 * 41 * 43 * 47;
+    auto x = M.add(M.one, M.one);
+    for (int pass = 0; pass < 6; ++pass) {
+        x = pow_mont(M, x, block);
+        // The Montgomery radix is coprime to odd n, so it cancels in the GCD.
+        u128 g = gcd_u128(M.sub(x, M.one), M.n);
+        if (g != 1) return g == M.n ? 0 : g;
+    }
+    return 0;
+}
+
+static u128 quick_fermat(u128 n, u128 a, int max_steps) {
     u128 b2 = a * a - n;
     for (int i = 0; i < max_steps; ++i) {
         u128 b = isqrt_u128(b2);
@@ -443,7 +452,7 @@ static u64 brent_mont64(u64 n, u64 start_c, u64 stride, std::atomic<bool> *stop_
                 for (u64 i = 0; i < steps; ++i) {
                     y = M.add(M.mul(y, y), c);
                     u64 d = abs_diff_u64(x, y);
-                    if (d != 0) q = M.mul(q, d);
+                    q = M.mul(q, d);
                 }
                 g = gcd_u64(q, n);
                 k += steps;
@@ -487,7 +496,7 @@ static u128 brent_mont128(u128 n, u64 start_c, u64 stride, std::atomic<bool> *st
                 for (u64 i = 0; i < steps; ++i) {
                     y = M.add(M.mul(y, y), c);
                     u128 d = abs_diff_u128(x, y);
-                    if (d != 0) q = M.mul(q, d);
+                    q = M.mul(q, d);
                 }
                 g = gcd_u128(q, n);
                 k += steps;
@@ -685,7 +694,7 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
             u128 y_prod_m = lp_prod_m;
             for (size_t j = 0; j < fb_len; ++j)
                 if (total_exp[j] >= 2)
-                    y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
+                    y_prod_m = M.mul(y_prod_m, pow_mont(M, M.to_mont(fb[j].p), total_exp[j] >> 1));
 
             u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
             u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), n);
@@ -820,8 +829,10 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
                           : (64 - std::countl_zero(static_cast<u64>(kn)));
     double ln_n = std::log(static_cast<double>(kn));
     double ln_ln_n = std::max(1.0, std::log(std::max(ln_n, 2.0)));
-    double L = std::exp(std::sqrt(ln_n * ln_ln_n));
-    int bound = std::clamp(static_cast<int>(std::pow(L, 0.70710678) * 0.85), 80, 38000);
+    // Keep the factor base small: each candidate is trial-divided over it
+    // and each additional prime also widens the elimination matrix.
+    double L = std::exp(0.5 * std::sqrt(ln_n * ln_ln_n));
+    int bound = std::clamp(static_cast<int>(L * 0.18), 150, 38000);
     const u64 lp_bound = static_cast<u64>(bound) * 64ULL;
 
     const i64 M_half = (bits <= 44) ? 2048 : ((bits <= 68) ? 8192 : 16384);
@@ -943,7 +954,7 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
             }
             for (size_t j = 0; j < fb_len; ++j)
                 if (total_exp[j] >= 2)
-                    y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
+                    y_prod_m = M.mul(y_prod_m, pow_mont(M, M.to_mont(fb[j].p), total_exp[j] >> 1));
 
             u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
             u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), orig_n);
@@ -1123,7 +1134,7 @@ static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
 // mode 1: parallel (multi-core Montgomery Brent-Rho + Fermat)
 // mode 2: squfof   (Shanks SQUFOF for n < 2^61)
 // mode 3: qs       (Multi-Core 1-LP Single-Poly QS)
-// mode 4: uber     (Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP MPQS + Mont-Rho)
+// mode 4: uber     (Fermat + p-1, then size-adaptive Brent-Rho / MPQS)
 // mode 5: ecm      (Native C++20 Montgomery ECM)
 // mode 6: mpqs     (Multi-Core 1-LP Multiple Polynomial QS + Knuth-Schroeppel)
 // ============================================================================
@@ -1156,13 +1167,21 @@ static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     if (mode == 6) return cpp_mpqs(n, num_threads, nullptr);
 
     // Mode 1 (parallel rho) or Mode 4 (uber hybrid race)
-    u128 f_fermat = quick_fermat(n, 2000);
-    if (f_fermat > 1 && f_fermat < n) return f_fermat;
-
-    if (mode == 4 && use_squfof) {
-        u64 f_sq = squfof_single(static_cast<u64>(n), 1, nullptr);
-        if (f_sq > 1 && f_sq < n) return f_sq;
+    u128 root = isqrt_u128(n);
+    if (root * root == n) return root;
+    if (u128 f = quick_fermat(n, root + 1, 1)) return f;
+    if (mode == 4) {
+        u128 f = use64 ? quick_p_minus_one(Mont64(static_cast<u64>(n)))
+                       : quick_p_minus_one(Mont128(n));
+        if (f) return f;
+        // Small inputs usually finish before a worker pool could start.
+        if (use_squfof) {
+            u64 small_n = static_cast<u64>(n);
+            if (u64 g = brent_mont64(small_n, 1, 1, nullptr)) return g;
+            return squfof_multi(small_n, nullptr);
+        }
     }
+    if (u128 f = quick_fermat(n, root + 2, 1999)) return f;
 
     std::atomic<bool> found{false};
     u128 result = 0;
@@ -1177,12 +1196,8 @@ static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     };
 
     if (mode == 4) {
-        if (use_squfof) {
-            threads.emplace_back([&]() { publish(squfof_multi(static_cast<u64>(n), &found)); });
-        } else {
-            unsigned int mpqs_threads = std::max(1u, num_threads / 2);
-            threads.emplace_back([&, mpqs_threads]() { publish(cpp_mpqs(n, mpqs_threads, &found)); });
-        }
+        unsigned int mpqs_threads = std::max(1u, num_threads / 2);
+        threads.emplace_back([&, mpqs_threads]() { publish(cpp_mpqs(n, mpqs_threads, &found)); });
     }
 
     unsigned int rho_threads = (mode == 4 && num_threads > 1) ? std::max(1u, num_threads / 2) : num_threads;
@@ -1230,6 +1245,10 @@ int main(int argc, char **argv) {
     else if (mode_str == "mpqs") mode = 6;
 
     u128 n = parse_u128(argv[2]);
+    if (!n) {
+        std::cerr << "Expected a positive decimal integer of at most 123 bits.\n";
+        return 2;
+    }
     unsigned int tc = std::thread::hardware_concurrency();
     if (argc >= 4) tc = std::max(1, std::stoi(argv[3]));
     if (tc == 0) tc = 4;

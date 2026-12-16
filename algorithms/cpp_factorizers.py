@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import ctypes
 from pathlib import Path
-import shutil
-import subprocess
 
 from algorithms.base import Factorizer
 
@@ -30,7 +28,10 @@ def _load_shared_lib() -> ctypes.CDLL | None:
     if _LIB_CACHE is not None:
         return _LIB_CACHE
 
-    if not _SO_PATH.exists():
+    if not _SO_PATH.exists() or (_SRC_PATH.exists() and _SRC_PATH.stat().st_mtime_ns > _SO_PATH.stat().st_mtime_ns):
+        import shutil
+        import subprocess
+
         if not _SRC_PATH.exists() or shutil.which("g++") is None:
             return None
         subprocess.run(
@@ -73,6 +74,8 @@ def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:
         return None
 
     if _BIN_PATH.exists():
+        import subprocess
+
         proc = subprocess.run([str(_BIN_PATH), mode_name, str(n)], capture_output=True, text=True, check=False)
         if proc.returncode == 0:
             parts = proc.stdout.strip().split()
@@ -137,7 +140,7 @@ class CppEcmIdea(Factorizer):
 
 class CppUberHybridIdea(Factorizer):
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP MPQS + Montgomery Rho."
+    description = "Native C++20 Fermat and p-1 probes, then size-adaptive Brent-Rho, SQUFOF or MPQS."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:

@@ -56,11 +56,15 @@ def _next_prime(n: int) -> int:
 
 
 @dataclass(frozen=True)
-class RSACase:
+class BenchmarkCase:
     bits: int
     profile: str
     sample_index: int
     n: int
+
+
+@dataclass(frozen=True)
+class RSACase(BenchmarkCase):
     p: int
     q: int
 

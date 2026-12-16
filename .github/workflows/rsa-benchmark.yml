@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       preset:
-        description: "Benchmark-Preset (quick | standard | extreme)"
+        description: "Benchmark-Preset (demo-2048 setzt 2048 Bit, close_primes und Fermat fest)"
         required: false
         default: "standard"
         type: choice
@@ -16,6 +16,7 @@ on:
           - quick
           - standard
           - extreme
+          - demo-2048
       bits:
         description: "Eigene Bitlängen (optional, z. B. 32,40,48,56,64,72,80)"
         required: false
@@ -45,6 +46,11 @@ on:
         description: "Anzahl RSA-Moduli pro Bitlänge"
         required: false
         default: "3"
+        type: string
+      repeat:
+        description: "Durchläufe mit denselben Testzahlen (nur demo-2048)"
+        required: false
+        default: "10"
         type: string
 
 permissions:
@@ -87,22 +93,28 @@ jobs:
 
       - name: Run RSA factorization benchmark
         working-directory: repo_src
+        env:
+          PRESET: ${{ inputs.preset || 'standard' }}
+          BITS: ${{ inputs.bits }}
+          ALGORITHMS: ${{ inputs.algorithms || 'all' }}
+          PROFILE: ${{ inputs.profile || 'balanced' }}
+          TIMEOUT: ${{ inputs.timeout || '12' }}
+          SAMPLES: ${{ inputs.samples || '3' }}
+          REPEAT: ${{ inputs.repeat || '10' }}
         run: |
-          BITS="${{ inputs.bits }}"
-          if [ -z "$BITS" ]; then
-            case "${{ inputs.preset || 'standard' }}" in
-              quick)    BITS="32,40,48,56" ;;
-              extreme)  BITS="48,56,64,72,80,88,96" ;;
-              *)        BITS="32,40,48,56,64,72" ;;
+          if [ "$PRESET" = "demo-2048" ]; then
+            args=(--demo-2048 --repeat "$REPEAT")
+          else
+            case "$PRESET" in
+              quick)    DEFAULT_BITS="32,40,48,56" ;;
+              extreme)  DEFAULT_BITS="48,56,64,72,80,88,96" ;;
+              *)        DEFAULT_BITS="32,40,48,56,64,72" ;;
             esac
+            args=(--bits "${BITS:-$DEFAULT_BITS}" --algorithms "$ALGORITHMS" --profile "$PROFILE")
           fi
 
           python3 -m benchmarks.runner \
-            --bits "$BITS" \
-            --algorithms "${{ inputs.algorithms || 'all' }}" \
-            --profile "${{ inputs.profile || 'balanced' }}" \
-            --timeout "${{ inputs.timeout || '12' }}" \
-            --samples "${{ inputs.samples || '3' }}" \
+            "${args[@]}" --timeout "$TIMEOUT" --samples "$SAMPLES" \
             --output-dir results
 
       - name: Upload benchmark results
