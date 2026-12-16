@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import math
 import os
@@ -15,6 +17,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import multiprocessing as mp
+    from collections.abc import Callable, Sequence
 
 from algorithms import ALGORITHMS, get_algorithms
 from algorithms.base import verify_factors
@@ -39,6 +42,12 @@ class CaseResult:
 _Outcome = tuple[str, float, list[str] | None, str | None]
 
 
+@lru_cache(maxsize=16)
+def _decimal(value: int) -> str:
+    # Only reuse the decimal spelling of individual numbers in repeated reports.
+    return str(value)
+
+
 def _measure(algo_name: str, n: int) -> _Outcome:
     algo = ALGORITHMS[algo_name]
     t0 = time.perf_counter()
@@ -46,7 +55,7 @@ def _measure(algo_name: str, n: int) -> _Outcome:
     elapsed = time.perf_counter() - t0
     if res is None or not verify_factors(n, res):
         return "failed", elapsed, None, f"Invalid result: {res}"
-    return "ok", elapsed, [str(p) for p in sorted(res)], None
+    return "ok", elapsed, [_decimal(p) for p in sorted(res)], None
 
 
 def _worker_run(algo_name: str, n: int, queue: mp.Queue) -> None:
@@ -56,12 +65,30 @@ def _worker_run(algo_name: str, n: int, queue: mp.Queue) -> None:
         queue.put(("error", 0.0, None, f"{type(exc).__name__}: {exc}"))
 
 
-def _run_demo_fixture(n: int, timeout: float) -> _Outcome:
-    # Only for the bundled pure-Python examples, with a free POSIX timer.
-    def expired(signum, frame):
-        raise TimeoutError
+def _demo_expired(signum, frame):
+    raise TimeoutError
 
-    previous = signal.signal(signal.SIGALRM, expired)
+
+@contextmanager
+def _demo_timer(enabled: bool):
+    # Install the handler once per series, but arm it separately for each input.
+    if not (
+        enabled and hasattr(signal, "setitimer")
+        and threading.current_thread() is threading.main_thread()
+        and signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
+        and signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+    ):
+        yield False
+        return
+
+    previous = signal.signal(signal.SIGALRM, _demo_expired)
+    try:
+        yield True
+    finally:
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _run_demo_fixture(n: int, timeout: float) -> _Outcome:
     try:
         signal.setitimer(signal.ITIMER_REAL, timeout)
         return _measure("fermat", n)
@@ -71,7 +98,6 @@ def _run_demo_fixture(n: int, timeout: float) -> _Outcome:
         return "error", 0.0, None, f"{type(exc).__name__}: {exc}"
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
 
 
 def _get_mp_context() -> mp.context.BaseContext:
@@ -106,14 +132,16 @@ def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
 def run_single_case(
     algo_name: str, category: str, case: BenchmarkCase, timeout: float, *, demo_fixture: bool = False
 ) -> CaseResult:
-    if (
-        demo_fixture and algo_name == "fermat" and timeout > 0
-        and hasattr(signal, "setitimer")
-        and threading.current_thread() is threading.main_thread()
-        and signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
-        and signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
-    ):
-        outcome = _run_demo_fixture(case.n, timeout)
+    if demo_fixture and algo_name == "fermat" and timeout > 0 and threading.current_thread() is threading.main_thread():
+        if hasattr(signal, "SIGALRM") and signal.getsignal(signal.SIGALRM) is _demo_expired:
+            outcome = _run_demo_fixture(case.n, timeout)
+        else:
+            # Standalone callers do not have a series-wide handler.
+            with _demo_timer(True) as available:
+                outcome = (
+                    _run_demo_fixture(case.n, timeout) if available
+                    else _run_isolated(algo_name, case.n, timeout)
+                )
     else:
         outcome = _run_isolated(algo_name, case.n, timeout)
     status, elapsed, factors, err = outcome
@@ -123,7 +151,7 @@ def run_single_case(
         profile=case.profile,
         bits=case.bits,
         sample_index=case.sample_index,
-        n=str(case.n),
+        n=_decimal(case.n),
         status=status,
         elapsed_sec=elapsed,
         factors=factors,
@@ -334,6 +362,41 @@ def build_markdown_report(
     return "\n".join(lines)
 
 
+@contextmanager
+def _report_writer(directory: Path, interactive: bool):
+    directory.mkdir(parents=True, exist_ok=True)
+    streams = {}
+
+    def write(name: str, text: str) -> None:
+        path = directory / name
+        if not interactive or os.name != "posix":
+            path.write_text(text, encoding="utf-8")
+            return
+
+        # A report can be removed or replaced while waiting for Enter.
+        stream = streams.get(name)
+        if stream is not None:
+            try:
+                unchanged = os.path.samestat(path.stat(), os.fstat(stream.fileno()))
+            except FileNotFoundError:
+                unchanged = False
+            if not unchanged:
+                stream.close()
+                stream = None
+        if stream is None:
+            stream = streams[name] = path.open("wb")
+        stream.seek(0)
+        stream.write(text.encode("utf-8"))
+        stream.truncate()
+        stream.flush()
+
+    try:
+        yield write
+    finally:
+        for stream in streams.values():
+            stream.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run RSA factorization benchmarks.")
     parser.add_argument(
@@ -368,24 +431,9 @@ def main() -> None:
     if args.demo_2048:
         args.bits, args.profile, args.algorithms = "2048", "close_primes", "fermat"
 
-    while True:
-        start = time.perf_counter()
-        _run_benchmark(args)
-        if not args.interactive:
-            return
-        duration = _format_duration(time.perf_counter() - start)
-        print(f"Testserie inklusive Berichten in {duration} abgeschlossen. Enter wiederholt, q beendet.", flush=True)
-        try:
-            if input().strip():
-                return
-        except (EOFError, KeyboardInterrupt):
-            return
-
-
-def _run_benchmark(args: argparse.Namespace) -> None:
     bit_sizes = [int(b.strip()) for b in args.bits.split(",") if b.strip()]
-    algos = get_algorithms(args.algorithms)
-    algo_names = [a.name for a in algos]
+    algo_names = [a.name for a in get_algorithms(args.algorithms)]
+    profiles = ["balanced", "close_primes", "smooth"] if args.profile == "all" else [args.profile]
     prep_start = time.perf_counter()
     use_fixtures = args.demo_2048 and args.seed == 42 and 1 <= args.samples <= 3
     if use_fixtures:
@@ -397,15 +445,36 @@ def _run_benchmark(args: argparse.Namespace) -> None:
     else:
         cases = generate_suite(bit_sizes=bit_sizes, samples=args.samples, profile=args.profile, seed=args.seed)
     prep_seconds = time.perf_counter() - prep_start
-    profiles = ["balanced", "close_primes", "smooth"] if args.profile == "all" else [args.profile]
 
+    with _report_writer(Path(args.output_dir), args.interactive) as write_report:
+        while True:
+            start = time.perf_counter()
+            with _demo_timer(use_fixtures and args.timeout > 0) as timed:
+                results = _run_cases(args, bit_sizes, algo_names, profiles, cases, timed)
+            _write_results(args, bit_sizes, algo_names, profiles, results, use_fixtures, prep_seconds, write_report)
+            if not args.interactive:
+                return
+            duration = _format_duration(time.perf_counter() - start)
+            print(f"Testserie inklusive Berichten in {duration} abgeschlossen. Enter wiederholt, q beendet.", flush=True)
+            try:
+                if input().strip():
+                    return
+            except (EOFError, KeyboardInterrupt):
+                return
+
+
+def _run_cases(
+    args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
+    cases: Sequence[BenchmarkCase], timed: bool,
+) -> list[CaseResult]:
     results: list[CaseResult] = []
     timed_out_bit: dict[tuple[str, str], int] = {}
 
     for prof in profiles:
         for bits in bit_sizes:
             bit_cases = [c for c in cases if c.profile == prof and c.bits == bits]
-            for algo in algos:
+            for name in algo_names:
+                algo = ALGORITHMS[name]
                 if (algo.name, prof) in timed_out_bit and bits > timed_out_bit[(algo.name, prof)]:
                     for case in bit_cases:
                         results.append(
@@ -427,23 +496,28 @@ def _run_benchmark(args: argparse.Namespace) -> None:
                     label = f"Run {run_index}/{args.repeat} | " if args.repeat > 1 else ""
                     for case in bit_cases:
                         res = run_single_case(
-                            algo.name, algo.category, case, timeout=args.timeout, demo_fixture=use_fixtures
+                            algo.name, algo.category, case, timeout=args.timeout, demo_fixture=timed
                         )
                         res.run_index = run_index
-                        print(
-                            f"[{label}{prof} | {bits:3d}-bit | #{case.sample_index}] "
-                            f"{algo.name:22s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
-                            flush=True,
-                        )
+                        if not args.interactive or res.status != "ok":
+                            print(
+                                f"[{label}{prof} | {bits:3d}-bit | #{case.sample_index}] "
+                                f"{algo.name:22s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
+                                flush=True,
+                            )
                         results.append(res)
                         algo_bit_results.append(res)
 
                 if algo_bit_results and all(r.status == "timeout" for r in algo_bit_results):
                     timed_out_bit[(algo.name, prof)] = bits
 
-    out_dir = Path(args.output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    return results
 
+
+def _write_results(
+    args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
+    results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, str], None],
+) -> None:
     json_payload = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "preparation_sec": prep_seconds,
@@ -462,9 +536,10 @@ def _run_benchmark(args: argparse.Namespace) -> None:
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
         },
-        "results": [asdict(r) for r in results],
+        "results": [vars(r) for r in results],
     }
-    (out_dir / "latest.json").write_text(json.dumps(json_payload, indent=2), encoding="utf-8")
+    indent = None if args.interactive else 2
+    write_report("latest.json", json.dumps(json_payload, indent=indent, ensure_ascii=False))
 
     md_report = build_markdown_report(
         results=results,
@@ -479,12 +554,12 @@ def _run_benchmark(args: argparse.Namespace) -> None:
         if args.repeat > 1:
             passed = sum(r.status == "ok" for r in results)
             md_report += (
-                f"\n**{args.repeat} Durchläufe** mit je {len(cases)} Testzahlen. "
+                f"\n**{args.repeat} Durchläufe** mit je {args.samples} Testzahlen. "
                 f"{passed} von {len(results)} Ergebnissen erfolgreich geprüft.\n"
             )
-        md_report += f"\nVorbereitung ({source}) dauerte {_format_duration(prep_seconds)}. "
+        md_report += f"\nEinmalige Vorbereitung ({source}) dauerte {_format_duration(prep_seconds)}. "
         md_report += "Die Tabelle zeigt die reine Faktorisierungszeit.\n"
-    (out_dir / "summary.md").write_text(md_report, encoding="utf-8")
+    write_report("summary.md", md_report)
     print("\n" + md_report)
 
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")

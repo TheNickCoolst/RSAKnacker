@@ -55,9 +55,11 @@ python3 -m benchmarks.runner --demo-2048 --repeat 10 --interactive
 
 Die erste Serie startet sofort. Mit **Enter** berechnest und prüfst du alle
 30 Ergebnisse erneut. Mit **q** und **Enter** beendest du die Sitzung.
-Jede Serie ersetzt die beiden Berichte. Die angezeigte Serienzeit umfasst
-Vorbereitung, Berechnungen, Prüfung und Berichte. Der einmalige Python-Start
-und die Wartezeit auf die Eingabe sind darin nicht enthalten.
+Die Sitzung bereitet die Testzahlen einmal vor. Jede Serie ersetzt beide
+Berichte und zeigt die Zusammenfassung sowie mögliche Fehler im Terminal.
+Die Serienzeit umfasst Berechnung, Prüfung und Berichte. Die einmalige
+Vorbereitung wird separat ausgewiesen. Die Wartezeit auf die Eingabe zählt
+nicht mit.
 
 Jede Testzahl ist das Produkt zweier absichtlich naher 1024-Bit-Primzahlen.
 Für den Standard-Seed 42 und bis zu drei Beispiele lädt der Runner die Produkte

@@ -94,8 +94,11 @@ def test_interactive_demo_recomputes_each_series(tmp_path: Path, monkeypatch: py
         assert "30 von 30" in (tmp_path / "summary.md").read_text()
         if len(calls) == 30:
             (tmp_path / "latest.json").unlink()
-            (tmp_path / "summary.md").unlink()
+            replacement = tmp_path / "replacement.md"
+            replacement.write_text("stale" * 1000)
+            replacement.replace(tmp_path / "summary.md")
             return ""
+        assert "stale" not in (tmp_path / "summary.md").read_text()
         return "q"
 
     monkeypatch.setattr("benchmarks.runner.run_single_case", measure)
