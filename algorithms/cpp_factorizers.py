@@ -26,6 +26,8 @@ _MODE_MAP = {
     "hart": 8,
     "pm1": 9,
     "ilp_rho": 10,
+    "ecm_s2": 11,
+    "godmode": 12,
 }
 
 
@@ -143,7 +145,7 @@ class CppPm1Idea(Factorizer):
 
 class CppQuadraticSieveIdea(Factorizer):
     name = "idea_cpp_qs"
-    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve + Zero-UB SWAR 0x80 scan."
+    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve + AVX2 32-Byte Scanner."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -152,7 +154,7 @@ class CppQuadraticSieveIdea(Factorizer):
 
 class CppMpqsIdea(Factorizer):
     name = "idea_cpp_mpqs"
-    description = "Native C++20 Multi-Core 1-LP MPQS + Knuth-Schroeppel + Zero-UB SWAR 0x80 scan."
+    description = "Native C++20 Multi-Core 1-LP MPQS + Knuth-Schroeppel + AVX2 32-Byte Scanner."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -161,7 +163,7 @@ class CppMpqsIdea(Factorizer):
 
 class CppSiqsIdea(Factorizer):
     name = "idea_cpp_siqs"
-    description = "Native C++20 Multi-Core 1-LP SIQS (Gray-Code + Barrett u64 trial div + lock-free batching)."
+    description = "Native C++20 Multi-Core 1-LP SIQS (AVX2 32-Byte Scan + Branchless Gray-Code + Barrett u64)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -170,17 +172,35 @@ class CppSiqsIdea(Factorizer):
 
 class CppEcmIdea(Factorizer):
     name = "idea_cpp_ecm"
-    description = "Native C++20 Multi-Core Montgomery Elliptic Curve Method (64/128-bit Montgomery ladder)."
+    description = "Native C++20 Multi-Core Montgomery ECM Stage 1 (64/128-bit Montgomery ladder)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("ecm", n)
 
 
+class CppEcmStage2Idea(Factorizer):
+    name = "idea_cpp_ecm_s2"
+    description = "Native C++20 Multi-Core 2-Stage Montgomery ECM (Stage 1 + Stage 2 prime continuation)."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("ecm_s2", n)
+
+
 class CppUberHybridIdea(Factorizer):
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Multi-Core Race: Bitmask-Fermat + SQUFOF + Batched SIQS + 4-Way ILP Mont-Rho."
+    description = "Native C++20 Multi-Core Race: Bitmask-Fermat + SQUFOF + AVX2 SIQS + 4-Way ILP Mont-Rho."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("uber", n)
+
+
+class CppGodmodeIdea(Factorizer):
+    name = "idea_cpp_godmode"
+    description = "Zero-overhead adaptive router: instant SQUFOF/ILP-Rho <=52b, AVX2 SIQS + 16-stream ILP-Rho >=63b."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("godmode", n)

@@ -3,6 +3,8 @@ from __future__ import annotations
 from algorithms.base import Factorizer
 from algorithms.cpp_factorizers import (
     CppEcmIdea,
+    CppEcmStage2Idea,
+    CppGodmodeIdea,
     CppHartIdea,
     CppIlpRhoIdea,
     CppMpqsIdea,
@@ -40,10 +42,12 @@ ALGORITHMS: dict[str, Factorizer] = {
     "idea_cpp_hart": CppHartIdea(),
     "idea_cpp_pm1": CppPm1Idea(),
     "idea_cpp_ecm": CppEcmIdea(),
+    "idea_cpp_ecm_s2": CppEcmStage2Idea(),
     "idea_cpp_qs": CppQuadraticSieveIdea(),
     "idea_cpp_mpqs": CppMpqsIdea(),
     "idea_cpp_siqs": CppSiqsIdea(),
     "idea_cpp_uber_hybrid": CppUberHybridIdea(),
+    "idea_cpp_godmode": CppGodmodeIdea(),
 }
 
 
