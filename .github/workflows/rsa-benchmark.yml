@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       preset:
-        description: "Benchmark-Preset (demo-2048 setzt 2048 Bit, close_primes und Fermat fest)"
+        description: "Benchmark-Preset (quick | standard | extreme)"
         required: false
         default: "standard"
         type: choice
@@ -16,14 +16,13 @@ on:
           - quick
           - standard
           - extreme
-          - demo-2048
       bits:
         description: "Eigene Bitlängen (optional, z. B. 32,40,48,56,64,72,80)"
         required: false
         default: ""
         type: string
       algorithms:
-        description: "Algorithmen ('all' oder komma-separiert, z. B. idea_cpp_uber_hybrid,idea_cpp_qs,idea_cpp_ecm)"
+        description: "Algorithmen ('all' oder komma-separiert, z. B. idea_cpp_uber_hybrid,idea_cpp_siqs,idea_cpp_mpqs)"
         required: false
         default: "all"
         type: string
@@ -47,11 +46,6 @@ on:
         required: false
         default: "3"
         type: string
-      repeat:
-        description: "Durchläufe mit denselben Testzahlen (nur demo-2048)"
-        required: false
-        default: "10"
-        type: string
 
 permissions:
   contents: read
@@ -74,7 +68,7 @@ jobs:
           git clone --depth=1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" repo_src \
             || git clone --depth=1 --branch main "https://github.com/${{ github.repository }}.git" repo_src
 
-      - name: Compile native C++20 Multi-Core 1-LP QS + ECM + SQUFOF + Montgomery engine
+      - name: Compile native C++20 SIQS + MPQS + ECM + SQUFOF + Montgomery engine
         working-directory: repo_src
         run: |
           g++ -O3 -march=native -pthread -std=c++20 -shared -fPIC -DBUILD_SHARED_LIB native/fast_factor.cpp -o native/libfast_factor.so
@@ -87,34 +81,28 @@ jobs:
           python3 --version
           python3 -m pip install --quiet -r requirements.txt
 
-      - name: Verify all 14 algorithms (pytest)
+      - name: Verify all 16 algorithms (pytest with 60s timeout)
         working-directory: repo_src
-        run: python3 -m pytest -v
+        run: timeout 60 python3 -m pytest -v
 
       - name: Run RSA factorization benchmark
         working-directory: repo_src
-        env:
-          PRESET: ${{ inputs.preset || 'standard' }}
-          BITS: ${{ inputs.bits }}
-          ALGORITHMS: ${{ inputs.algorithms || 'all' }}
-          PROFILE: ${{ inputs.profile || 'balanced' }}
-          TIMEOUT: ${{ inputs.timeout || '12' }}
-          SAMPLES: ${{ inputs.samples || '3' }}
-          REPEAT: ${{ inputs.repeat || '10' }}
         run: |
-          if [ "$PRESET" = "demo-2048" ]; then
-            args=(--demo-2048 --repeat "$REPEAT")
-          else
-            case "$PRESET" in
-              quick)    DEFAULT_BITS="32,40,48,56" ;;
-              extreme)  DEFAULT_BITS="48,56,64,72,80,88,96" ;;
-              *)        DEFAULT_BITS="32,40,48,56,64,72" ;;
+          BITS="${{ inputs.bits }}"
+          if [ -z "$BITS" ]; then
+            case "${{ inputs.preset || 'standard' }}" in
+              quick)    BITS="32,40,48,56" ;;
+              extreme)  BITS="48,56,64,72,80,88,96" ;;
+              *)        BITS="32,40,48,56,64,72" ;;
             esac
-            args=(--bits "${BITS:-$DEFAULT_BITS}" --algorithms "$ALGORITHMS" --profile "$PROFILE")
           fi
 
           python3 -m benchmarks.runner \
-            "${args[@]}" --timeout "$TIMEOUT" --samples "$SAMPLES" \
+            --bits "$BITS" \
+            --algorithms "${{ inputs.algorithms || 'all' }}" \
+            --profile "${{ inputs.profile || 'balanced' }}" \
+            --timeout "${{ inputs.timeout || '12' }}" \
+            --samples "${{ inputs.samples || '3' }}" \
             --output-dir results
 
       - name: Upload benchmark results
