@@ -14,6 +14,14 @@ _BIN_PATH = _REPO_ROOT / "native" / "fast_factor"
 
 _LIB_CACHE: ctypes.CDLL | None = None
 
+_MODE_MAP = {
+    "rho": 0,
+    "parallel": 1,
+    "squfof": 2,
+    "qs": 3,
+    "uber": 4,
+}
+
 
 def _load_shared_lib() -> ctypes.CDLL | None:
     global _LIB_CACHE
@@ -47,24 +55,23 @@ def _load_shared_lib() -> ctypes.CDLL | None:
     return lib
 
 
-def _run_native(parallel: bool, n: int) -> tuple[int, int] | None:
+def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:
     if n.bit_length() >= 126:
         return None
 
+    mode_id = _MODE_MAP[mode_name]
     lib = _load_shared_lib()
     if lib is not None:
         out_buf = ctypes.create_string_buffer(128)
-        ok = lib.factor_cstr(str(n).encode("ascii"), 1 if parallel else 0, 0, out_buf, 128)
+        ok = lib.factor_cstr(str(n).encode("ascii"), mode_id, 0, out_buf, 128)
         if ok:
             p = int(out_buf.value.decode("ascii"))
             if 1 < p < n and n % p == 0:
                 return p, n // p
         return None
 
-    # Fallback to CLI binary if shared library loading failed
     if _BIN_PATH.exists():
-        mode = "parallel" if parallel else "rho"
-        proc = subprocess.run([str(_BIN_PATH), mode, str(n)], capture_output=True, text=True, check=False)
+        proc = subprocess.run([str(_BIN_PATH), mode_name, str(n)], capture_output=True, text=True, check=False)
         if proc.returncode == 0:
             parts = proc.stdout.strip().split()
             if len(parts) == 2:
@@ -78,13 +85,40 @@ class CppPollardRhoFactorizer(Factorizer):
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
-        return _run_native(parallel=False, n=n)
+        return _run_native("rho", n)
 
 
 class CppParallelRhoIdea(Factorizer):
     name = "idea_cpp_parallel_rho"
-    description = "Native C++20 Multi-Core Montgomery Pollard-Rho + Binary GCD + Fermat probe (ctypes)."
+    description = "Native C++20 Multi-Core Montgomery Pollard-Rho + Binary GCD + Fermat probe."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
-        return _run_native(parallel=True, n=n)
+        return _run_native("parallel", n)
+
+
+class CppSqufofIdea(Factorizer):
+    name = "idea_cpp_squfof"
+    description = "Native C++20 Shanks SQUFOF (32-bit L1-cache continued fractions with multi-multiplier)."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("squfof", n)
+
+
+class CppQuadraticSieveIdea(Factorizer):
+    name = "idea_cpp_qs"
+    description = "Native C++20 L1-cache Quadratic Sieve with word-packed GF(2) elimination."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("qs", n)
+
+
+class CppUberHybridIdea(Factorizer):
+    name = "idea_cpp_uber_hybrid"
+    description = "Native C++20 Multi-Core Race: Fermat + SQUFOF + Quadratic Sieve + Montgomery Rho."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("uber", n)

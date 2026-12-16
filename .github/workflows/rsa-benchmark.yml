@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       preset:
-        description: "Benchmark-Preset (überschreibt bits, außer bits wird manuell angepasst)"
+        description: "Benchmark-Preset (quick | standard | extreme)"
         required: false
         default: "standard"
         type: choice
@@ -22,7 +22,7 @@ on:
         default: ""
         type: string
       algorithms:
-        description: "Algorithmen ('all' oder komma-separiert, z. B. cpp_pollard_rho,idea_cpp_parallel_rho,quadratic_sieve)"
+        description: "Algorithmen ('all' oder komma-separiert, z. B. idea_cpp_uber_hybrid,idea_cpp_qs,idea_cpp_squfof)"
         required: false
         default: "all"
         type: string
@@ -60,26 +60,28 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+      - name: Checkout repository (direct git clone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout FETCH_HEAD
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
-
-      - name: Compile native C++20 Montgomery turbo shared library & binary
+      - name: Compile native C++20 SQUFOF + QS + Montgomery engine
         run: |
           g++ -O3 -march=native -pthread -std=c++20 -shared -fPIC -DBUILD_SHARED_LIB native/fast_factor.cpp -o native/libfast_factor.so
           g++ -O3 -march=native -pthread -std=c++20 native/fast_factor.cpp -o native/fast_factor
           ls -lh native/libfast_factor.so native/fast_factor
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: |
+          python3 --version
+          python3 -m pip install --quiet -r requirements.txt
 
-      - name: Verify all algorithms (pytest)
-        run: python -m pytest -v
+      - name: Verify all 13 algorithms (pytest)
+        run: python3 -m pytest -v
 
       - name: Run RSA factorization benchmark
         run: |
@@ -92,7 +94,7 @@ jobs:
             esac
           fi
 
-          python -m benchmarks.runner \
+          python3 -m benchmarks.runner \
             --bits "$BITS" \
             --algorithms "${{ inputs.algorithms || 'all' }}" \
             --profile "${{ inputs.profile || 'balanced' }}" \

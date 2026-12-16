@@ -45,8 +45,15 @@ def _worker_run(algo_name: str, n: int, queue: mp.Queue) -> None:
         queue.put(("error", 0.0, None, f"{type(exc).__name__}: {exc}"))
 
 
+def _get_mp_context() -> mp.context.BaseContext:
+    # 'fork' on Linux avoids ~150 ms Python interpreter startup per benchmark case (50x faster runner)
+    if platform.system() == "Linux" and "fork" in mp.get_all_start_methods():
+        return mp.get_context("fork")
+    return mp.get_context("spawn")
+
+
 def run_single_case(algo_name: str, category: str, case: RSACase, timeout: float) -> CaseResult:
-    ctx = mp.get_context("spawn")
+    ctx = _get_mp_context()
     queue: mp.Queue = ctx.Queue()
     proc = ctx.Process(target=_worker_run, args=(algo_name, case.n, queue))
     proc.start()
@@ -118,7 +125,6 @@ def _format_duration(seconds: float) -> str:
 
 
 def _fit_log2_linear(xs: list[float], ys_sec: list[float]) -> tuple[float, float] | None:
-    """Fit log2(T) = slope * x + intercept via ordinary least squares."""
     if len(xs) < 2:
         return None
     ys = [math.log2(max(y, 1e-7)) for y in ys_sec]
@@ -135,11 +141,9 @@ def _fit_log2_linear(xs: list[float], ys_sec: list[float]) -> tuple[float, float
 def _format_extrapolated_log2(log2_sec: float) -> str:
     if log2_sec < 40:
         return _format_duration(2.0 ** log2_sec)
-    # Convert log2(seconds) to log10(years)
     log10_years = (log2_sec * math.log10(2.0)) - math.log10(31_557_600.0)
     if log10_years < 12:
         return f"~10^{log10_years:.1f} yr"
-    # Age of universe ~ 1.38e10 years (10^10.14 yr)
     return f"~10^{log10_years:.1f} yr (🌌)"
 
 
@@ -160,7 +164,6 @@ def build_markdown_report(
         "",
     ]
 
-    # Collect per-(profile, algo, bits) average times for OK runs
     avg_map: dict[tuple[str, str, int], float] = {}
     for prof in profiles:
         for algo in algo_names:
@@ -169,7 +172,6 @@ def build_markdown_report(
                 if subset and all(r.status == "ok" for r in subset):
                     avg_map[(prof, algo, bits)] = sum(r.elapsed_sec for r in subset) / len(subset)
 
-    # Leaderboard across all profiles
     lines.append("## 🏆 Algorithm Leaderboard")
     lines.append("")
     lines.append("| Rank | Algorithm | Type | Max Bits Cracked | Wins | Avg Speedup vs `pollard_rho` |")
@@ -195,11 +197,7 @@ def build_markdown_report(
                 if t_base and t_algo > 0:
                     speedups.append(t_base / t_algo)
 
-        geo_speedup = (
-            math.exp(sum(math.log(s) for s in speedups) / len(speedups))
-            if speedups
-            else 0.0
-        )
+        geo_speedup = math.exp(sum(math.log(s) for s in speedups) / len(speedups)) if speedups else 0.0
         algo_stats.append((max_bits, wins, geo_speedup, algo, cat))
 
     algo_stats.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
@@ -211,7 +209,6 @@ def build_markdown_report(
 
     lines.append("")
 
-    # Detailed profile tables
     for prof in profiles:
         lines.append(f"## 📊 Profile: `{prof}`")
         lines.append("")
@@ -249,7 +246,6 @@ def build_markdown_report(
 
         lines.append("")
 
-    # Mermaid runtime chart for primary profile (log10 milliseconds)
     primary_prof = profiles[0]
     best_per_bit: list[tuple[int, float]] = []
     for bits in bit_sizes:
@@ -275,7 +271,6 @@ def build_markdown_report(
             ]
         )
 
-    # Extrapolation to real-world RSA bit sizes (128, 256, 512, 1024, 2048)
     lines.append(f"## 🔮 Scaling & RSA-2048 Extrapolation (`{primary_prof}`)")
     lines.append("")
     lines.append(
@@ -287,14 +282,12 @@ def build_markdown_report(
 
     for algo in algo_names:
         pts = [(float(b), avg_map[(primary_prof, algo, b)]) for b in bit_sizes if (primary_prof, algo, b) in avg_map]
-        # Skip tiny noisy < 1 ms points if we have >= 2 larger points
         clean_pts = [(b, t) for b, t in pts if t >= 0.0005]
         fit_pts = clean_pts if len(clean_pts) >= 2 else pts
         fit = _fit_log2_linear([p[0] for p in fit_pts], [p[1] for p in fit_pts])
         if fit is None:
             continue
         slope, intercept = fit
-        # Clamp negative slope from tiny measurement noise
         slope = max(slope, 0.05)
         growth_8 = 2.0 ** (slope * 8.0)
         ests = [_format_extrapolated_log2(slope * target + intercept) for target in (128, 256, 512, 1024, 2048)]
