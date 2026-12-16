@@ -61,7 +61,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -69,10 +69,11 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Compile native C++20 turbo engine
+      - name: Compile native C++20 Montgomery turbo shared library & binary
         run: |
+          g++ -O3 -march=native -pthread -std=c++20 -shared -fPIC -DBUILD_SHARED_LIB native/fast_factor.cpp -o native/libfast_factor.so
           g++ -O3 -march=native -pthread -std=c++20 native/fast_factor.cpp -o native/fast_factor
-          ls -lh native/fast_factor
+          ls -lh native/libfast_factor.so native/fast_factor
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
