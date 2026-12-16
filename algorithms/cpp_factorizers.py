@@ -21,6 +21,7 @@ _MODE_MAP = {
     "qs": 3,
     "uber": 4,
     "ecm": 5,
+    "mpqs": 6,
 }
 
 
@@ -57,7 +58,7 @@ def _load_shared_lib() -> ctypes.CDLL | None:
 
 
 def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:
-    if n.bit_length() >= 126:
+    if n.bit_length() >= 124:
         return None
 
     mode_id = _MODE_MAP[mode_name]
@@ -109,11 +110,20 @@ class CppSqufofIdea(Factorizer):
 
 class CppQuadraticSieveIdea(Factorizer):
     name = "idea_cpp_qs"
-    description = "Native C++20 Multi-Core 1-LP Quadratic Sieve (skip tiny primes + u64 downgrade + Mont128)."
+    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("qs", n)
+
+
+class CppMpqsIdea(Factorizer):
+    name = "idea_cpp_mpqs"
+    description = "Native C++20 Multi-Core 1-LP Multiple Polynomial Quadratic Sieve + Knuth-Schroeppel multiplier."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("mpqs", n)
 
 
 class CppEcmIdea(Factorizer):
@@ -127,7 +137,7 @@ class CppEcmIdea(Factorizer):
 
 class CppUberHybridIdea(Factorizer):
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP QS + Montgomery Rho."
+    description = "Native C++20 Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP MPQS + Montgomery Rho."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:

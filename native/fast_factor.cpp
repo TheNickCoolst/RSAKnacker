@@ -16,6 +16,7 @@
 using u64 = uint64_t;
 using i64 = int64_t;
 using u128 = unsigned __int128;
+using i128 = __int128;
 
 static u128 parse_u128(const char *s) {
     u128 val = 0;
@@ -99,6 +100,30 @@ static inline u64 powmod_u64(u64 base, u64 exp, u64 mod) {
         exp >>= 1;
     }
     return res;
+}
+
+static inline bool is_prime_u64(u64 n) {
+    if (n < 2) return false;
+    static constexpr u64 small[] = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
+    for (u64 p : small) {
+        if (n == p) return true;
+        if (n % p == 0) return false;
+    }
+    u64 d = n - 1;
+    int s = std::countr_zero(d);
+    d >>= s;
+    for (u64 a : {2ULL, 3ULL, 5ULL, 7ULL, 11ULL, 13ULL, 17ULL}) {
+        if (a >= n) continue;
+        u64 x = powmod_u64(a, d, n);
+        if (x == 1 || x == n - 1) continue;
+        bool composite = true;
+        for (int r = 1; r < s; ++r) {
+            x = static_cast<u64>((static_cast<u128>(x) * x) % n);
+            if (x == n - 1) { composite = false; break; }
+        }
+        if (composite) return false;
+    }
+    return true;
 }
 
 static inline u64 isqrt_u64(u64 n) {
@@ -217,7 +242,7 @@ static u128 quick_fermat(u128 n, int max_steps) {
 }
 
 // ============================================================================
-// Shanks' SQUFOF (32-bit L1-cache arithmetic for n < 2^61)
+// Shanks' SQUFOF
 // ============================================================================
 static u64 squfof_single(u64 n, u64 k, std::atomic<bool> *stop_flag) {
     if (n > std::numeric_limits<u64>::max() / k) return 0;
@@ -282,7 +307,7 @@ static u64 squfof_multi(u64 n, std::atomic<bool> *stop_flag) {
 }
 
 // ============================================================================
-// Native C++20 Montgomery Elliptic Curve Method (ECM)
+// Native C++20 Montgomery ECM
 // ============================================================================
 template <typename Mont, typename UInt>
 static inline void ecm_xdbl(UInt x, UInt z, UInt a24, const Mont &M, UInt &x2, UInt &z2) {
@@ -345,9 +370,7 @@ static u128 cpp_ecm(u128 n, std::atomic<bool> *stop_flag) {
     const bool use64 = (n < (static_cast<u128>(1) << 63));
     u64 seed = 0x9E3779B97F4A7C15ULL;
     auto next_rand = [&]() -> u64 {
-        seed ^= seed >> 12;
-        seed ^= seed << 25;
-        seed ^= seed >> 27;
+        seed ^= seed >> 12; seed ^= seed << 25; seed ^= seed >> 27;
         return seed * 0x2545F4914F6CDD1DULL;
     };
 
@@ -411,9 +434,7 @@ static u64 brent_mont64(u64 n, u64 start_c, u64 stride, std::atomic<bool> *stop_
         while (g == 1) {
             if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
             x = y;
-            for (u64 i = 0; i < r; ++i) {
-                y = M.add(M.mul(y, y), c);
-            }
+            for (u64 i = 0; i < r; ++i) y = M.add(M.mul(y, y), c);
             u64 k = 0;
             while (k < r && g == 1) {
                 if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
@@ -457,9 +478,7 @@ static u128 brent_mont128(u128 n, u64 start_c, u64 stride, std::atomic<bool> *st
         while (g == 1) {
             if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
             x = y;
-            for (u64 i = 0; i < r; ++i) {
-                y = M.add(M.mul(y, y), c);
-            }
+            for (u64 i = 0; i < r; ++i) y = M.add(M.mul(y, y), c);
             u64 k = 0;
             while (k < r && g == 1) {
                 if (stop_flag && stop_flag->load(std::memory_order_relaxed)) return 0;
@@ -487,9 +506,6 @@ static u128 brent_mont128(u128 n, u64 start_c, u64 stride, std::atomic<bool> *st
     return 0;
 }
 
-// ============================================================================
-// Multi-Core 1-LP Quadratic Sieve (Skip-Tiny-Prime Sieve + u64 Downgrade + Mont128)
-// ============================================================================
 static u64 tonelli_shanks_u64(u64 n_mod_p, u64 p) {
     if (n_mod_p == 0) return 0;
     if (powmod_u64(n_mod_p, (p - 1) >> 1, p) != 1) return UINT64_MAX;
@@ -519,6 +535,40 @@ static u64 tonelli_shanks_u64(u64 n_mod_p, u64 p) {
     return r;
 }
 
+// Knuth-Schroeppel multiplier selection: maximizes small-prime residue density
+static u64 choose_knuth_schroeppel_k(u128 n) {
+    static constexpr u64 candidates[] = {1, 3, 5, 7, 11, 13, 15, 17, 19, 21, 23, 29, 31, 33, 35, 37};
+    static constexpr u64 test_primes[] = {3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73};
+    u64 best_k = 1;
+    double best_score = -1e9;
+    for (u64 k : candidates) {
+        if (n >= (static_cast<u128>(1) << 120) / k) continue;
+        u128 kn = n * k;
+        double score = -0.5 * std::log(static_cast<double>(k));
+        u64 mod8 = static_cast<u64>(kn & 7);
+        if (mod8 == 1) score += 2.0 * std::log(2.0);
+        else if (mod8 == 5) score += 1.0 * std::log(2.0);
+        else if (mod8 == 3 || mod8 == 7) score += 0.5 * std::log(2.0);
+
+        for (u64 p : test_primes) {
+            u64 rem = static_cast<u64>(kn % p);
+            if (rem == 0) {
+                score += std::log(static_cast<double>(p)) / static_cast<double>(p);
+            } else if (powmod_u64(rem, (p - 1) >> 1, p) == 1) {
+                score += 2.0 * std::log(static_cast<double>(p)) / static_cast<double>(p - 1);
+            }
+        }
+        if (score > best_score) {
+            best_score = score;
+            best_k = k;
+        }
+    }
+    return best_k;
+}
+
+// ============================================================================
+// Multi-Core 1-LP Single-Polynomial Quadratic Sieve
+// ============================================================================
 static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bool> *external_stop) {
     u128 root = isqrt_u128(n);
     if (root * root == n) return root;
@@ -535,10 +585,7 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
         if (is_prime[p])
             for (int m = p * p; m <= bound; m += p) is_prime[m] = 0;
 
-    struct FBPrime {
-        u64 p, r1, r2;
-        uint8_t log4;
-    };
+    struct FBPrime { u64 p, r1, r2; uint8_t log4; };
     std::vector<FBPrime> fb;
     fb.reserve(bound / 6);
 
@@ -560,14 +607,12 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
     const size_t fb_len = fb.size();
     if (fb_len == 0) return 0;
     const size_t p_words = (fb_len + 63) / 64;
-
-    // Skip sieving primes < 19 (saves ~60% sieve memory traffic!)
     size_t sieve_start_idx = 0;
     while (sieve_start_idx < fb_len && fb[sieve_start_idx].p < 19) ++sieve_start_idx;
 
     struct Relation {
-        u128 x_mont; // stored in Mont128 space!
-        u64 lp;      // 1 for full relation, or shared large prime L
+        u128 x_mont;
+        u64 lp;
         std::vector<std::pair<uint32_t, uint16_t>> exps;
     };
 
@@ -577,8 +622,7 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
     relations.reserve(fb_len + 64);
     std::unordered_map<u64, Relation> partials;
     std::vector<int> pivot_row(fb_len, -1);
-    std::vector<std::vector<u64>> basis_parity;
-    std::vector<std::vector<u64>> basis_comb;
+    std::vector<std::vector<u64>> basis_parity, basis_comb;
 
     std::atomic<bool> local_found{false};
     std::atomic<u64> next_block{0};
@@ -591,9 +635,8 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
 
     auto insert_full_relation = [&](u128 x_mont, u64 shared_lp, std::vector<std::pair<uint32_t, uint16_t>> &&exps) {
         std::vector<u64> parity(p_words, 0);
-        for (const auto &[j, cnt] : exps) {
+        for (const auto &[j, cnt] : exps)
             if (cnt & 1) parity[j >> 6] |= (1ULL << (j & 63));
-        }
 
         const size_t rel_idx = relations.size();
         relations.push_back({x_mont, shared_lp, std::move(exps)});
@@ -626,8 +669,7 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
         }
 
         if (dependent) {
-            u128 x_prod_m = M.one;
-            u128 lp_prod_m = M.one;
+            u128 x_prod_m = M.one, lp_prod_m = M.one;
             std::vector<uint32_t> total_exp(fb_len, 0);
             for (size_t cw = 0; cw < comb.size(); ++cw) {
                 u64 mask = comb[cw];
@@ -635,43 +677,26 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
                     int b = std::countr_zero(mask);
                     size_t r_idx = (cw << 6) + static_cast<size_t>(b);
                     x_prod_m = M.mul(x_prod_m, relations[r_idx].x_mont);
-                    if (relations[r_idx].lp > 1) {
-                        lp_prod_m = M.mul(lp_prod_m, M.to_mont(relations[r_idx].lp));
-                    }
-                    for (const auto &[fb_i, cnt] : relations[r_idx].exps) {
-                        total_exp[fb_i] += cnt;
-                    }
+                    if (relations[r_idx].lp > 1) lp_prod_m = M.mul(lp_prod_m, M.to_mont(relations[r_idx].lp));
+                    for (const auto &[fb_i, cnt] : relations[r_idx].exps) total_exp[fb_i] += cnt;
                     mask &= mask - 1;
                 }
             }
-
             u128 y_prod_m = lp_prod_m;
-            for (size_t j = 0; j < fb_len; ++j) {
-                if (total_exp[j] >= 2) {
+            for (size_t j = 0; j < fb_len; ++j)
+                if (total_exp[j] >= 2)
                     y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
-                }
-            }
 
-            u128 x_val = M.from_mont(x_prod_m);
-            u128 y_val = M.from_mont(y_prod_m);
+            u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
             u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), n);
-            if (g1 > 1 && g1 < n) {
-                found_factor = g1;
-                local_found.store(true, std::memory_order_release);
-                return;
-            }
+            if (g1 > 1 && g1 < n) { found_factor = g1; local_found.store(true, std::memory_order_release); return; }
             u128 g2 = gcd_u128(M.add(x_val, y_val), n);
-            if (g2 > 1 && g2 < n) {
-                found_factor = g2;
-                local_found.store(true, std::memory_order_release);
-            }
+            if (g2 > 1 && g2 < n) { found_factor = g2; local_found.store(true, std::memory_order_release); }
         }
     };
 
     constexpr size_t BLOCK_SIZE = 32768;
-    // Extra tolerance for skipped tiny primes (< 19) + 1-LP cofactor
     const double tol_log4 = std::max(72.0, std::log2(static_cast<double>(lp_bound)) * 4.0 + 36.0);
-
     unsigned int workers = std::max(1u, num_threads);
     std::vector<std::thread> threads;
     threads.reserve(workers);
@@ -716,14 +741,9 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
                     if (rem == 0) continue;
 
                     std::vector<std::pair<uint32_t, uint16_t>> exps;
-                    // Fast power-of-2 strip
                     int tz = ctz_u128(rem);
-                    if (tz > 0) {
-                        rem >>= tz;
-                        exps.emplace_back(0, static_cast<uint16_t>(tz));
-                    }
+                    if (tz > 0) { rem >>= tz; exps.emplace_back(0, static_cast<uint16_t>(tz)); }
 
-                    // Trial divide remaining FB primes, downgrading to hardware 64-bit ASAP!
                     size_t j = 1;
                     while (j < fb_len && (rem >> 64) != 0) {
                         u64 p = fb[j].p;
@@ -749,11 +769,8 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
 
                     if (rem == 1) {
                         std::lock_guard<std::mutex> lk(mtx);
-                        if (!is_stopped()) {
-                            insert_full_relation(M.to_mont(x_val % n), 1, std::move(exps));
-                        }
+                        if (!is_stopped()) insert_full_relation(M.to_mont(x_val % n), 1, std::move(exps));
                     } else if (rem <= lp_bound) {
-                        // Single Large Prime Variation (1-LP)
                         u64 L = static_cast<u64>(rem);
                         u128 xm = M.to_mont(x_val % n);
                         std::lock_guard<std::mutex> lk(mtx);
@@ -762,17 +779,12 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
                         if (it == partials.end()) {
                             partials.emplace(L, Relation{xm, L, std::move(exps)});
                         } else {
-                            // Combine two partials sharing large prime L -> full relation!
                             u128 comb_xm = M.mul(xm, it->second.x_mont);
                             std::vector<std::pair<uint32_t, uint16_t>> merged = it->second.exps;
                             for (const auto &[idx_j, cnt] : exps) {
                                 bool found_e = false;
                                 for (auto &m_pair : merged) {
-                                    if (m_pair.first == idx_j) {
-                                        m_pair.second += cnt;
-                                        found_e = true;
-                                        break;
-                                    }
+                                    if (m_pair.first == idx_j) { m_pair.second += cnt; found_e = true; break; }
                                 }
                                 if (!found_e) merged.emplace_back(idx_j, cnt);
                             }
@@ -789,13 +801,331 @@ static u128 cpp_quadratic_sieve(u128 n, unsigned int num_threads, std::atomic<bo
 }
 
 // ============================================================================
+// Multi-Core 1-LP Multiple Polynomial Quadratic Sieve (MPQS) + Knuth-Schroeppel
+// Q_A(x) = (A*x + B)^2 - kN = q^2 * (A*x^2 + 2*B*x + C), x in [-M, M]
+// ============================================================================
+static u128 cpp_mpqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *external_stop) {
+    u128 root_orig = isqrt_u128(orig_n);
+    if (root_orig * root_orig == orig_n) return root_orig;
+
+    // Knuth-Schroeppel multiplier k*N
+    u64 ks_k = choose_knuth_schroeppel_k(orig_n);
+    u128 kn = orig_n * static_cast<u128>(ks_k);
+    if (kn >= (static_cast<u128>(1) << 122)) {
+        ks_k = 1;
+        kn = orig_n;
+    }
+
+    int bits = (kn >> 64) ? (128 - std::countl_zero(static_cast<u64>(kn >> 64)))
+                          : (64 - std::countl_zero(static_cast<u64>(kn)));
+    double ln_n = std::log(static_cast<double>(kn));
+    double ln_ln_n = std::max(1.0, std::log(std::max(ln_n, 2.0)));
+    double L = std::exp(std::sqrt(ln_n * ln_ln_n));
+    int bound = std::clamp(static_cast<int>(std::pow(L, 0.70710678) * 0.85), 80, 38000);
+    const u64 lp_bound = static_cast<u64>(bound) * 64ULL;
+
+    const i64 M_half = (bits <= 44) ? 2048 : ((bits <= 68) ? 8192 : 16384);
+    const size_t SIEVE_LEN = static_cast<size_t>(2 * M_half + 1);
+
+    // Build factor base for kN (index 0 = sign -1, indices 1..fb_len = primes)
+    std::vector<uint8_t> is_prime(bound + 1, 1);
+    is_prime[0] = is_prime[1] = 0;
+    for (int p = 2; p * p <= bound; ++p)
+        if (is_prime[p])
+            for (int m = p * p; m <= bound; m += p) is_prime[m] = 0;
+
+    struct FBPrime { u64 p, r1, r2; uint8_t log4; };
+    std::vector<FBPrime> fb;
+    fb.reserve(bound / 6);
+
+    for (int p = 2; p <= bound; ++p) {
+        if (!is_prime[p]) continue;
+        u64 g_orig = static_cast<u64>(orig_n % static_cast<u64>(p));
+        if (g_orig == 0 && static_cast<u128>(p) < orig_n) return static_cast<u128>(p);
+        u64 rem = static_cast<u64>(kn % static_cast<u64>(p));
+        if (p == 2) {
+            fb.push_back({2, 1, UINT64_MAX, 4});
+        } else {
+            u64 r = tonelli_shanks_u64(rem, static_cast<u64>(p));
+            if (r != UINT64_MAX) {
+                uint8_t l4 = static_cast<uint8_t>(std::max(1.0, std::round(std::log2(static_cast<double>(p)) * 4.0)));
+                fb.push_back({static_cast<u64>(p), r, (r == 0 ? UINT64_MAX : static_cast<u64>(p) - r), l4});
+            }
+        }
+    }
+
+    const size_t fb_len = fb.size();
+    if (fb_len == 0) return 0;
+    const size_t num_cols = fb_len + 1; // col 0 is sign (-1)
+    const size_t p_words = (num_cols + 63) / 64;
+
+    size_t sieve_start_idx = 0;
+    while (sieve_start_idx < fb_len && fb[sieve_start_idx].p < 19) ++sieve_start_idx;
+
+    // Optimal prime q ~ sqrt(sqrt(2*kN) / M_half)
+    double target_A = std::sqrt(2.0 * static_cast<double>(kn)) / static_cast<double>(M_half);
+    u64 start_q = std::max<u64>(static_cast<u64>(bound) + 2, static_cast<u64>(std::sqrt(std::max(target_A, 49.0))));
+    if ((start_q & 1) == 0) ++start_q;
+
+    struct Relation {
+        u128 x_mont;   // (A*x + B) mod orig_n in Mont128
+        u128 rhs_mont; // (q * lp) mod orig_n in Mont128
+        std::vector<std::pair<uint32_t, uint16_t>> exps; // col 0 = sign, col j+1 = fb[j]
+    };
+
+    const Mont128 M(orig_n);
+    std::mutex mtx;
+    std::vector<Relation> relations;
+    relations.reserve(num_cols + 64);
+    std::unordered_map<u64, Relation> partials;
+    std::vector<int> pivot_row(num_cols, -1);
+    std::vector<std::vector<u64>> basis_parity, basis_comb;
+
+    std::atomic<bool> local_found{false};
+    std::atomic<u64> next_q_cand{start_q};
+    u128 found_factor = 0;
+
+    auto is_stopped = [&]() -> bool {
+        return local_found.load(std::memory_order_relaxed) ||
+               (external_stop && external_stop->load(std::memory_order_relaxed));
+    };
+
+    auto insert_full_relation = [&](u128 x_mont, u128 rhs_mont, std::vector<std::pair<uint32_t, uint16_t>> &&exps) {
+        std::vector<u64> parity(p_words, 0);
+        for (const auto &[col, cnt] : exps)
+            if (cnt & 1) parity[col >> 6] |= (1ULL << (col & 63));
+
+        const size_t rel_idx = relations.size();
+        relations.push_back({x_mont, rhs_mont, std::move(exps)});
+
+        const size_t c_words = (rel_idx + 64) / 64;
+        std::vector<u64> comb(c_words, 0);
+        comb[rel_idx >> 6] |= (1ULL << (rel_idx & 63));
+
+        bool dependent = true;
+        for (size_t w = p_words; w-- > 0;) {
+            while (parity[w] != 0) {
+                int bit = 63 - std::countl_zero(parity[w]);
+                size_t col = (w << 6) + static_cast<size_t>(bit);
+                if (pivot_row[col] != -1) {
+                    const int r_id = pivot_row[col];
+                    const auto &bp = basis_parity[r_id];
+                    for (size_t k = 0; k <= w; ++k) parity[k] ^= bp[k];
+                    const auto &bc = basis_comb[r_id];
+                    if (comb.size() < bc.size()) comb.resize(bc.size(), 0);
+                    for (size_t k = 0; k < bc.size(); ++k) comb[k] ^= bc[k];
+                } else {
+                    pivot_row[col] = static_cast<int>(basis_parity.size());
+                    basis_parity.push_back(std::move(parity));
+                    basis_comb.push_back(std::move(comb));
+                    dependent = false;
+                    break;
+                }
+            }
+            if (!dependent) break;
+        }
+
+        if (dependent) {
+            u128 x_prod_m = M.one, y_prod_m = M.one;
+            std::vector<uint32_t> total_exp(fb_len, 0);
+            for (size_t cw = 0; cw < comb.size(); ++cw) {
+                u64 mask = comb[cw];
+                while (mask) {
+                    int b = std::countr_zero(mask);
+                    size_t r_idx = (cw << 6) + static_cast<size_t>(b);
+                    x_prod_m = M.mul(x_prod_m, relations[r_idx].x_mont);
+                    y_prod_m = M.mul(y_prod_m, relations[r_idx].rhs_mont);
+                    for (const auto &[col, cnt] : relations[r_idx].exps) {
+                        if (col >= 1) total_exp[col - 1] += cnt;
+                    }
+                    mask &= mask - 1;
+                }
+            }
+            for (size_t j = 0; j < fb_len; ++j)
+                if (total_exp[j] >= 2)
+                    y_prod_m = M.mul(y_prod_m, M.pow_mont(M.to_mont(fb[j].p), total_exp[j] >> 1));
+
+            u128 x_val = M.from_mont(x_prod_m), y_val = M.from_mont(y_prod_m);
+            u128 g1 = gcd_u128(abs_diff_u128(x_val, y_val), orig_n);
+            if (g1 > 1 && g1 < orig_n) { found_factor = g1; local_found.store(true, std::memory_order_release); return; }
+            u128 g2 = gcd_u128(M.add(x_val, y_val), orig_n);
+            if (g2 > 1 && g2 < orig_n) { found_factor = g2; local_found.store(true, std::memory_order_release); }
+        }
+    };
+
+    const double tol_log4 = std::max(72.0, std::log2(static_cast<double>(lp_bound)) * 4.0 + 36.0);
+    unsigned int workers = std::max(1u, num_threads);
+    std::vector<std::thread> threads;
+    threads.reserve(workers);
+
+    for (unsigned int t = 0; t < workers; ++t) {
+        threads.emplace_back([&]() {
+            std::vector<uint8_t> sieve(SIEVE_LEN);
+            while (!is_stopped()) {
+                // Find next prime q with (kN / q) == 1
+                u64 q = 0;
+                u64 b0 = 0;
+                while (!is_stopped()) {
+                    u64 cand = next_q_cand.fetch_add(2, std::memory_order_relaxed);
+                    if (cand > start_q + 2000000ULL) return;
+                    if (!is_prime_u64(cand)) continue;
+                    u64 g_chk = static_cast<u64>(orig_n % cand);
+                    if (g_chk == 0 && static_cast<u128>(cand) < orig_n) {
+                        std::lock_guard<std::mutex> lk(mtx);
+                        found_factor = cand;
+                        local_found.store(true, std::memory_order_release);
+                        return;
+                    }
+                    u64 kn_mod_q = static_cast<u64>(kn % cand);
+                    if (kn_mod_q == 0) continue;
+                    u64 r = tonelli_shanks_u64(kn_mod_q, cand);
+                    if (r != UINT64_MAX && r != 0) {
+                        q = cand;
+                        b0 = r;
+                        break;
+                    }
+                }
+                if (q == 0 || is_stopped()) break;
+
+                // Hensel lift b0 to B mod q^2: B^2 == kN (mod q^2)
+                u128 A = static_cast<u128>(q) * q;
+                u128 diff = (kn >= static_cast<u128>(b0) * b0)
+                                ? (kn - static_cast<u128>(b0) * b0)
+                                : 0;
+                u64 t_q = static_cast<u64>((diff / q) % q);
+                u64 inv_2b0 = powmod_u64((2ULL * b0) % q, q - 2, q);
+                u64 h = static_cast<u64>((static_cast<u128>(t_q) * inv_2b0) % q);
+                u128 B = static_cast<u128>(b0) + static_cast<u128>(q) * h;
+
+                // Verify B^2 == kN (mod A)
+                i128 b2_minus_kn = static_cast<i128>(B) * static_cast<i128>(B) - static_cast<i128>(kn);
+                if (b2_minus_kn % static_cast<i128>(A) != 0) continue;
+
+                // Sieve x in [-M_half, +M_half], index i = x + M_half in [0, SIEVE_LEN)
+                std::fill(sieve.begin(), sieve.end(), 0);
+                for (size_t j = sieve_start_idx; j < fb_len; ++j) {
+                    const auto &fp = fb[j];
+                    u64 p = fp.p;
+                    u64 a_mod = static_cast<u64>(A % p);
+                    if (a_mod == 0) continue;
+                    u64 a_inv = powmod_u64(a_mod, p - 2, p);
+                    u64 b_mod = static_cast<u64>(B % p);
+
+                    u64 s1 = static_cast<u64>((static_cast<u128>((fp.r1 + p - b_mod) % p) * a_inv) % p);
+                    u64 off1 = (s1 + static_cast<u64>(M_half % static_cast<i64>(p))) % p;
+                    for (size_t i = off1; i < SIEVE_LEN; i += p) {
+                        uint16_t v = sieve[i] + fp.log4;
+                        sieve[i] = v > 255 ? 255 : static_cast<uint8_t>(v);
+                    }
+                    if (fp.r2 != UINT64_MAX && fp.r2 != fp.r1) {
+                        u64 s2 = static_cast<u64>((static_cast<u128>((fp.r2 + p - b_mod) % p) * a_inv) % p);
+                        u64 off2 = (s2 + static_cast<u64>(M_half % static_cast<i64>(p))) % p;
+                        for (size_t i = off2; i < SIEVE_LEN; i += p) {
+                            uint16_t v = sieve[i] + fp.log4;
+                            sieve[i] = v > 255 ? 255 : static_cast<uint8_t>(v);
+                        }
+                    }
+                }
+
+                // Typical |R(x)| ~ M_half * sqrt(kN / 2)
+                double typical_R = static_cast<double>(M_half) * std::sqrt(0.5 * static_cast<double>(kn));
+                double target = std::log2(std::max(typical_R, 2.0)) * 4.0 - tol_log4;
+                uint8_t thresh = target <= 0 ? 0 : (target >= 255 ? 255 : static_cast<uint8_t>(target));
+
+                const u128 q_mont = M.to_mont(q);
+
+                for (size_t i = 0; i < SIEVE_LEN; ++i) {
+                    if (sieve[i] < thresh) continue;
+                    if (is_stopped()) return;
+
+                    i64 x = static_cast<i64>(i) - M_half;
+                    i128 ax_plus_b = static_cast<i128>(A) * x + static_cast<i128>(B);
+                    i128 q_full = ax_plus_b * ax_plus_b - static_cast<i128>(kn);
+                    i128 r_signed = q_full / static_cast<i128>(A);
+                    if (r_signed == 0) continue;
+
+                    bool is_neg = (r_signed < 0);
+                    u128 rem = is_neg ? static_cast<u128>(-r_signed) : static_cast<u128>(r_signed);
+
+                    std::vector<std::pair<uint32_t, uint16_t>> exps;
+                    if (is_neg) exps.emplace_back(0, 1);
+
+                    // Fast power-of-2 strip (col 1 = fb[0] = 2)
+                    int tz = ctz_u128(rem);
+                    if (tz > 0) { rem >>= tz; exps.emplace_back(1, static_cast<uint16_t>(tz)); }
+
+                    size_t j = 1;
+                    while (j < fb_len && (rem >> 64) != 0) {
+                        u64 p = fb[j].p;
+                        if (rem % p == 0) {
+                            uint16_t cnt = 0;
+                            do { rem /= p; ++cnt; } while (rem % p == 0);
+                            exps.emplace_back(static_cast<uint32_t>(j + 1), cnt);
+                        }
+                        ++j;
+                    }
+                    if ((rem >> 64) == 0) {
+                        u64 rem64 = static_cast<u64>(rem);
+                        for (; j < fb_len && rem64 > 1; ++j) {
+                            u64 p = fb[j].p;
+                            if (rem64 % p == 0) {
+                                uint16_t cnt = 0;
+                                do { rem64 /= p; ++cnt; } while (rem64 % p == 0);
+                                exps.emplace_back(static_cast<uint32_t>(j + 1), cnt);
+                            }
+                        }
+                        rem = rem64;
+                    }
+
+                    if (rem == 1 || rem <= lp_bound) {
+                        u128 x_mod_n = (ax_plus_b >= 0)
+                                           ? (static_cast<u128>(ax_plus_b) % orig_n)
+                                           : ((orig_n - (static_cast<u128>(-ax_plus_b) % orig_n)) % orig_n);
+                        u128 xm = M.to_mont(x_mod_n);
+
+                        if (rem == 1) {
+                            std::lock_guard<std::mutex> lk(mtx);
+                            if (!is_stopped()) insert_full_relation(xm, q_mont, std::move(exps));
+                        } else {
+                            u64 L = static_cast<u64>(rem);
+                            std::lock_guard<std::mutex> lk(mtx);
+                            if (is_stopped()) return;
+                            auto it = partials.find(L);
+                            if (it == partials.end()) {
+                                partials.emplace(L, Relation{xm, q_mont, std::move(exps)});
+                            } else {
+                                u128 comb_xm = M.mul(xm, it->second.x_mont);
+                                u128 comb_rhs = M.mul(M.mul(q_mont, it->second.rhs_mont), M.to_mont(L));
+                                std::vector<std::pair<uint32_t, uint16_t>> merged = it->second.exps;
+                                for (const auto &[col, cnt] : exps) {
+                                    bool found_e = false;
+                                    for (auto &m_pair : merged) {
+                                        if (m_pair.first == col) { m_pair.second += cnt; found_e = true; break; }
+                                    }
+                                    if (!found_e) merged.emplace_back(col, cnt);
+                                }
+                                insert_full_relation(comb_xm, comb_rhs, std::move(merged));
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    for (auto &th : threads) th.join();
+    return found_factor;
+}
+
+// ============================================================================
 // Mode Dispatcher
 // mode 0: rho      (single-threaded Montgomery Brent-Rho)
 // mode 1: parallel (multi-core Montgomery Brent-Rho + Fermat)
 // mode 2: squfof   (Shanks SQUFOF for n < 2^61)
-// mode 3: qs       (Multi-Core 1-LP C++20 Quadratic Sieve)
-// mode 4: uber     (Multi-Core Race: Fermat + SQUFOF + 1-LP QS + Mont-Rho + ECM)
+// mode 3: qs       (Multi-Core 1-LP Single-Poly QS)
+// mode 4: uber     (Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP MPQS + Mont-Rho)
 // mode 5: ecm      (Native C++20 Montgomery ECM)
+// mode 6: mpqs     (Multi-Core 1-LP Multiple Polynomial QS + Knuth-Schroeppel)
 // ============================================================================
 static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     if (n <= 3) return 0;
@@ -821,12 +1151,9 @@ static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
         return use64 ? static_cast<u128>(brent_mont64(static_cast<u64>(n), 1, 1, nullptr))
                      : brent_mont128(n, 1, 1, nullptr);
     }
-    if (mode == 3) {
-        return cpp_quadratic_sieve(n, num_threads, nullptr);
-    }
-    if (mode == 5) {
-        return cpp_ecm(n, nullptr);
-    }
+    if (mode == 3) return cpp_quadratic_sieve(n, num_threads, nullptr);
+    if (mode == 5) return cpp_ecm(n, nullptr);
+    if (mode == 6) return cpp_mpqs(n, num_threads, nullptr);
 
     // Mode 1 (parallel rho) or Mode 4 (uber hybrid race)
     u128 f_fermat = quick_fermat(n, 2000);
@@ -850,12 +1177,11 @@ static u128 factor_dispatch(u128 n, int mode, unsigned int num_threads) {
     };
 
     if (mode == 4) {
-        // Race Multi-Core 1-LP Quadratic Sieve vs Montgomery Rho (or SQUFOF for <61b)
         if (use_squfof) {
             threads.emplace_back([&]() { publish(squfof_multi(static_cast<u64>(n), &found)); });
         } else {
-            unsigned int qs_threads = std::max(1u, num_threads / 2);
-            threads.emplace_back([&, qs_threads]() { publish(cpp_quadratic_sieve(n, qs_threads, &found)); });
+            unsigned int mpqs_threads = std::max(1u, num_threads / 2);
+            threads.emplace_back([&, mpqs_threads]() { publish(cpp_mpqs(n, mpqs_threads, &found)); });
         }
     }
 
@@ -891,7 +1217,7 @@ extern "C" int factor_cstr(const char *n_str, int mode, int threads, char *out_p
 #ifndef BUILD_SHARED_LIB
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::cerr << "Usage: fast_factor <rho|parallel|squfof|qs|uber|ecm> <N> [threads]\n";
+        std::cerr << "Usage: fast_factor <rho|parallel|squfof|qs|uber|ecm|mpqs> <N> [threads]\n";
         return 2;
     }
     std::string mode_str = argv[1];
@@ -901,6 +1227,7 @@ int main(int argc, char **argv) {
     else if (mode_str == "qs") mode = 3;
     else if (mode_str == "uber") mode = 4;
     else if (mode_str == "ecm") mode = 5;
+    else if (mode_str == "mpqs") mode = 6;
 
     u128 n = parse_u128(argv[2]);
     unsigned int tc = std::thread::hardware_concurrency();
