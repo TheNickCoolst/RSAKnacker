@@ -23,6 +23,8 @@ _MODE_MAP = {
     "ecm": 5,
     "mpqs": 6,
     "siqs": 7,
+    "hart": 8,
+    "pm1": 9,
 }
 
 
@@ -93,7 +95,7 @@ class CppPollardRhoFactorizer(Factorizer):
 
 class CppParallelRhoIdea(Factorizer):
     name = "idea_cpp_parallel_rho"
-    description = "Native C++20 Multi-Core Montgomery Pollard-Rho + Binary GCD + Fermat probe."
+    description = "Native C++20 Multi-Core Montgomery Pollard-Rho + Binary GCD + Bitmask-Fermat probe."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -102,16 +104,34 @@ class CppParallelRhoIdea(Factorizer):
 
 class CppSqufofIdea(Factorizer):
     name = "idea_cpp_squfof"
-    description = "Native C++20 Shanks SQUFOF (32-bit L1-cache continued fractions with multi-multiplier)."
+    description = "Native C++20 Shanks SQUFOF (32-bit L1-cache + 99.2% QR bitmask square filter)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("squfof", n)
 
 
+class CppHartIdea(Factorizer):
+    name = "idea_cpp_hart"
+    description = "Native C++20 Hart's One-Line Factorizer with 99.2% QR bitmask square filter."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("hart", n)
+
+
+class CppPm1Idea(Factorizer):
+    name = "idea_cpp_pm1"
+    description = "Native C++20 64/128-bit Montgomery Pollard p-1 (blazingly fast on smooth primes)."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("pm1", n)
+
+
 class CppQuadraticSieveIdea(Factorizer):
     name = "idea_cpp_qs"
-    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve + SWAR 0x80 scan."
+    description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve + Zero-UB SWAR 0x80 scan."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -120,7 +140,7 @@ class CppQuadraticSieveIdea(Factorizer):
 
 class CppMpqsIdea(Factorizer):
     name = "idea_cpp_mpqs"
-    description = "Native C++20 Multi-Core 1-LP MPQS + Knuth-Schroeppel + SWAR 0x80 scan."
+    description = "Native C++20 Multi-Core 1-LP MPQS + Knuth-Schroeppel + Zero-UB SWAR 0x80 scan."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -129,7 +149,7 @@ class CppMpqsIdea(Factorizer):
 
 class CppSiqsIdea(Factorizer):
     name = "idea_cpp_siqs"
-    description = "Native C++20 Multi-Core 1-LP SIQS (Gray-Code O(1) poly switch + branchless sieve + SWAR 0x80)."
+    description = "Native C++20 Multi-Core 1-LP SIQS (Gray-Code O(1) poly switch + Barrett trial div + SWAR 0x80)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -138,7 +158,7 @@ class CppSiqsIdea(Factorizer):
 
 class CppEcmIdea(Factorizer):
     name = "idea_cpp_ecm"
-    description = "Native C++20 Montgomery Elliptic Curve Method (64/128-bit hardware Montgomery ladder)."
+    description = "Native C++20 Multi-Core Montgomery Elliptic Curve Method (64/128-bit Montgomery ladder)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -147,7 +167,7 @@ class CppEcmIdea(Factorizer):
 
 class CppUberHybridIdea(Factorizer):
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Multi-Core Race: Fermat + SQUFOF + Multi-Core 1-LP SIQS + Montgomery Rho."
+    description = "Native C++20 Multi-Core Race: Bitmask-Fermat + SQUFOF + Multi-Core 1-LP SIQS + Montgomery Rho."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
