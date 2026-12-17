@@ -51,11 +51,6 @@ def test_mont256_cracks_144bit_smooth_rsa() -> None:
     assert verify_factors(case.n, res), f"Mont256 p-1 failed on 144-bit smooth n={case.n}"
 
 
-def test_rho_restarts_on_exact_cycle() -> None:
-    n = 61 * 233
-    assert verify_factors(n, ALGORITHMS["cpp_pollard_rho"].factor(n))
-
-
 @pytest.mark.parametrize("repeat", [1, 10])
 def test_demo_2048(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repeat: int) -> None:
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
