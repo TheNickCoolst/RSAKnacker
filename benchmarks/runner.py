@@ -362,33 +362,48 @@ def build_markdown_report(
     return "\n".join(lines)
 
 
+@lru_cache(maxsize=1)
+def _interactive_encoder():
+    # Keep optional JSON support out of the startup path for isolated workers.
+    try:
+        import orjson
+    except ImportError:
+        return lambda payload: json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return orjson.dumps
+
+
 @contextmanager
 def _report_writer(directory: Path, interactive: bool):
     directory.mkdir(parents=True, exist_ok=True)
     streams = {}
 
-    def write(name: str, text: str) -> None:
+    def write(name: str, data: bytes) -> None:
         path = directory / name
         if not interactive or os.name != "posix":
-            path.write_text(text, encoding="utf-8")
+            path.write_bytes(data)
             return
 
         # A report can be removed or replaced while waiting for Enter.
         stream = streams.get(name)
+        previous_size = 0
         if stream is not None:
             try:
-                unchanged = os.path.samestat(path.stat(), os.fstat(stream.fileno()))
+                current = path.stat()
+                unchanged = os.path.samestat(current, os.fstat(stream.fileno()))
             except FileNotFoundError:
                 unchanged = False
-            if not unchanged:
+            if unchanged:
+                previous_size = current.st_size
+                stream.seek(0)
+            else:
                 stream.close()
                 stream = None
         if stream is None:
             stream = streams[name] = path.open("wb")
-        stream.seek(0)
-        stream.write(text.encode("utf-8"))
-        stream.truncate()
+        stream.write(data)
         stream.flush()
+        if len(data) < previous_size:
+            stream.truncate()
 
     try:
         yield write
@@ -516,7 +531,7 @@ def _run_cases(
 
 def _write_results(
     args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
-    results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, str], None],
+    results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, bytes], None],
 ) -> None:
     json_payload = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -538,8 +553,11 @@ def _write_results(
         },
         "results": [vars(r) for r in results],
     }
-    indent = None if args.interactive else 2
-    write_report("latest.json", json.dumps(json_payload, indent=indent, ensure_ascii=False))
+    if args.interactive:
+        encoded = _interactive_encoder()(json_payload)
+    else:
+        encoded = json.dumps(json_payload, indent=2, ensure_ascii=False).encode("utf-8")
+    write_report("latest.json", encoded)
 
     md_report = build_markdown_report(
         results=results,
@@ -559,7 +577,7 @@ def _write_results(
             )
         md_report += f"\nEinmalige Vorbereitung ({source}) dauerte {_format_duration(prep_seconds)}. "
         md_report += "Die Tabelle zeigt die reine Faktorisierungszeit.\n"
-    write_report("summary.md", md_report)
+    write_report("summary.md", md_report.encode("utf-8"))
     print("\n" + md_report)
 
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
