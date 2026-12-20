@@ -117,7 +117,15 @@ def generate_suite(
     profile: str = "balanced",
     seed: int = 42,
 ) -> list[RSACase]:
-    """Generate a deterministic suite of RSA test cases."""
+    """Generate a deterministic suite of RSA test cases.
+
+    Each (profile, bit size) pair uses the RNG seed f"{seed}:{profile}:{bits}",
+    so a fixed seed, profile and bit size always reproduce the same cases.
+    """
+    if samples < 1:
+        raise ValueError("samples must be >= 1")
+    if not bit_sizes:
+        raise ValueError("bit_sizes must not be empty")
     profiles = ["balanced", "close_primes", "smooth"] if profile == "all" else [profile]
     cases: list[RSACase] = []
 
