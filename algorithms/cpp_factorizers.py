@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 from algorithms.base import Factorizer
+from benchmarks.dataset import is_probable_prime
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SRC_PATH = _REPO_ROOT / "native" / "fast_factor.cpp"
@@ -64,7 +65,11 @@ def _load_shared_lib() -> ctypes.CDLL | None:
 
 
 def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:
-    if n.bit_length() >= 250:
+    # Native engines can loop forever on tiny numbers, primes and negative input.
+    # Reject them before the C++ code sees the value.
+    if not isinstance(n, int) or isinstance(n, bool) or n < 4 or n.bit_length() >= 250:
+        return None
+    if is_probable_prime(n):
         return None
 
     mode_id = _MODE_MAP[mode_name]
