@@ -67,6 +67,7 @@ jobs:
       - name: Checkout PR head (read-only, full history for diff)
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -105,6 +106,7 @@ jobs:
       - name: Checkout PR (read-only)
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Review dependency changes
         uses: actions/dependency-review-action@v5
