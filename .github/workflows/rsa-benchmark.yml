@@ -163,7 +163,7 @@ jobs:
             --output-dir results
 
       - name: Upload benchmark results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rsa-benchmark-results
           path: results/
