@@ -1,5 +1,9 @@
 __pycache__/
+.venv/
 .pytest_cache/
 /native/fast_factor
 /native/libfast_factor.so
 /results/
+_ov_tmp/
+_std_tmp/
+_err_tmp.txt
