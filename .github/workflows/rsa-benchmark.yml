@@ -65,9 +65,9 @@ jobs:
 
     steps:
       - name: Checkout PR head (read-only, full history for diff)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -104,9 +104,9 @@ jobs:
       pull-requests: read
     steps:
       - name: Checkout PR (read-only)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
           persist-credentials: false
       - name: Review dependency changes
         uses: actions/dependency-review-action@v5
@@ -119,7 +119,7 @@ jobs:
 
     steps:
       - name: Checkout repository (read-only)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
