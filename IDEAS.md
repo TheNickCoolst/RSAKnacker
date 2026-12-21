@@ -218,13 +218,13 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 184 runner.py in kleinere Module aufteilen
 - [x] 185 Typannotationen mit mypy prüfen
 - [x] 186 Lint mit ruff einführen
-- [ ] 187 Formatierung mit ruff format vereinheitlichen
-- [ ] 188 Tote Hilfsfunktionen suchen
-- [ ] 189 Duplizierten Code in Report-Funktionen reduzieren
-- [ ] 190 Status-Zeichenketten als Konstanten zentralisieren
+- [x] 187 Formatierung mit ruff format vereinheitlichen
+- [x] 188 Tote Hilfsfunktionen suchen
+- [x] 189 Duplizierten Code in Report-Funktionen reduzieren
+- [x] 190 Status-Zeichenketten als Konstanten zentralisieren
 - [ ] 191 Fehlermeldungen einheitlich auf Englisch
 - [ ] 192 Logging-Modul statt print im Runner
-- [ ] 193 API-Docstrings für öffentliche Funktionen
+- [x] 193 API-Docstrings für öffentliche Funktionen
 - [ ] 194 Beispiele im Ideen-Template ergänzen
 - [ ] 195 Architekturdiagramm erstellen
 - [ ] 196 README ins Englische übersetzen

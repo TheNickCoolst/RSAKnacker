@@ -19,7 +19,16 @@ from benchmarks.runner import (
 def test_verify_factors_rejects_bad_values() -> None:
     n = 15
     for bad in [
-        None, (1, 15), (15, 1), (3, 6), (3, 5, 1), (3.0, 5), ("3", "5"), (0, 15), (-3, -5), (n, 1),
+        None,
+        (1, 15),
+        (15, 1),
+        (3, 6),
+        (3, 5, 1),
+        (3.0, 5),
+        ("3", "5"),
+        (0, 15),
+        (-3, -5),
+        (n, 1),
     ]:
         assert verify_factors(n, bad) is False, bad
     assert verify_factors(n, (3, 5)) is True
@@ -116,11 +125,19 @@ def _report_rows() -> list[CaseResult]:
     rows: list[CaseResult] = []
     for algo, base_time in (("fermat", 0.01), ("pollard_rho", 0.02)):
         for bits, factor in ((32, 1.0), (40, 2.0)):
-            rows.append(CaseResult(
-                algorithm=algo, category=ALGORITHMS[algo].category, profile="balanced",
-                bits=bits, sample_index=1, n="12345", status="ok",
-                elapsed_sec=base_time * factor, factors=["3", "4115"],
-            ))
+            rows.append(
+                CaseResult(
+                    algorithm=algo,
+                    category=ALGORITHMS[algo].category,
+                    profile="balanced",
+                    bits=bits,
+                    sample_index=1,
+                    n="12345",
+                    status="ok",
+                    elapsed_sec=base_time * factor,
+                    factors=["3", "4115"],
+                )
+            )
     return rows
 
 
@@ -144,10 +161,18 @@ def test_markdown_report_contains_leaderboard_chart_and_extrapolation() -> None:
 
 def test_markdown_report_adds_2048_note_and_marks_timeouts() -> None:
     rows = _report_rows()
-    rows.append(CaseResult(
-        algorithm="pollard_rho", category="baseline", profile="close_primes",
-        bits=2048, sample_index=1, n="9", status="timeout", elapsed_sec=12.0,
-    ))
+    rows.append(
+        CaseResult(
+            algorithm="pollard_rho",
+            category="baseline",
+            profile="close_primes",
+            bits=2048,
+            sample_index=1,
+            n="9",
+            status="timeout",
+            elapsed_sec=12.0,
+        )
+    )
     report = build_markdown_report(rows, [32, 40, 2048], ["fermat", "pollard_rho"], ["close_primes"], 12.0, 1)
     assert "2048-Bit-Labortest" in report
     assert "⏱️ >12.00s" in report
@@ -177,9 +202,7 @@ def test_algorithm_handles_invalid_and_tiny_inputs_fast(algo_name: str, posix_ti
                 pytest.fail(f"{algo_name}.factor({n}) did not finish within 2 seconds")
             finally:
                 signal_mod.setitimer(signal_mod.ITIMER_REAL, 0)
-            assert res is None or verify_factors(n, res), (
-                f"{algo_name} returned {res!r} for n={n}"
-            )
+            assert res is None or verify_factors(n, res), f"{algo_name} returned {res!r} for n={n}"
         for prime in (5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 101, 1009):
             signal_mod.setitimer(signal_mod.ITIMER_REAL, 2.0)
             try:

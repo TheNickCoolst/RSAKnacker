@@ -19,6 +19,7 @@ Batch sizes from 16 to 512 are almost equal. ``DEFAULT_BATCH_SIZE = 128`` is
 used as a balanced default and can be changed with
 ``PollardRhoFactorizer(batch_size=...)``.
 """
+
 from __future__ import annotations
 
 import math
@@ -67,6 +68,8 @@ def _brent_rho(n: int, batch_size: int) -> int | None:
 
 
 class PollardRhoFactorizer(Factorizer):
+    """Baseline Brent Pollard-Rho with batched GCD."""
+
     name = "pollard_rho"
     description = "Pollard's Rho with Brent's cycle detection and batched GCD."
     category = "baseline"
@@ -77,6 +80,7 @@ class PollardRhoFactorizer(Factorizer):
         self.batch_size = batch_size
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with Brent's variant of Pollard-Rho."""
         if n <= 3:
             return None
         if n % 2 == 0:

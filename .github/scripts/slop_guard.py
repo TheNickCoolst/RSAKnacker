@@ -11,6 +11,7 @@ Usage:
   python .github/scripts/slop_guard.py --all
   python .github/scripts/slop_guard.py --all --json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,22 +23,72 @@ from pathlib import Path, PurePosixPath
 
 IGNORE_MARK = "slop-ignore"
 SKIP_DIRS = {
-    "node_modules", ".git", "dist", "build", "out", "__pycache__", ".venv", "venv",
-    ".dart_tool", ".pytest_cache", "Blender.app", "coverage", "htmlcov",
+    "node_modules",
+    ".git",
+    "dist",
+    "build",
+    "out",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".dart_tool",
+    ".pytest_cache",
+    "Blender.app",
+    "coverage",
+    "htmlcov",
 }
 SKIP_NAMES = {"package-lock.json", "pubspec.lock", "pnpm-lock.yaml", "yarn.lock"}
 SKIP_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz", ".so",
-    ".dylib", ".dll", ".db", ".sqlite", ".lock", ".gguf", ".blend", ".apk", ".jar",
-    ".woff", ".woff2", ".ttf", ".mp3", ".mp4", ".wav", ".pyc",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".ico",
+    ".pdf",
+    ".zip",
+    ".gz",
+    ".so",
+    ".dylib",
+    ".dll",
+    ".db",
+    ".sqlite",
+    ".lock",
+    ".gguf",
+    ".blend",
+    ".apk",
+    ".jar",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".mp3",
+    ".mp4",
+    ".wav",
+    ".pyc",
 }
 
 PY_SUFFIXES = {".py"}
 JS_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
-CODE_SUFFIXES = PY_SUFFIXES | JS_SUFFIXES | {
-    ".dart", ".go", ".rs", ".java", ".kt", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs",
-    ".rb", ".php", ".sh",
-}
+CODE_SUFFIXES = (
+    PY_SUFFIXES
+    | JS_SUFFIXES
+    | {
+        ".dart",
+        ".go",
+        ".rs",
+        ".java",
+        ".kt",
+        ".c",
+        ".cc",
+        ".cpp",
+        ".h",
+        ".hpp",
+        ".cs",
+        ".rb",
+        ".php",
+        ".sh",
+    }
+)
 
 # Neutral name on purpose: CodeQL's sensitive-data heuristic treats identifiers
 # that contain "secret" as tainted sources, although only pattern names are reported.
@@ -81,6 +132,7 @@ CRON_RE = re.compile(r"cron:\s*['\"]?([^'\"\s]+(?:\s+[^'\"\s]+){4})")
 
 
 def should_skip(path: str) -> bool:
+    """Return True when a path is a binary, lock file or ignored directory."""
     pure = PurePosixPath(path)
     if any(part in SKIP_DIRS for part in pure.parts):
         return True
@@ -110,7 +162,13 @@ def check_line(path: str, line: str) -> list[tuple[str, str, str]]:
         if SILENT_EXCEPT_RE.match(line):
             findings.append(("error", "silent-except", "exception is swallowed with `pass`; log or handle it"))
         if DYNAMIC_EXEC_RE.search(line):
-            findings.append(("error", "dynamic-exec", "eval/exec/__import__ in new code; add `# slop-ignore` with a reason if needed"))
+            findings.append(
+                (
+                    "error",
+                    "dynamic-exec",
+                    "eval/exec/__import__ in new code; add `# slop-ignore` with a reason if needed",
+                )
+            )
     if suffix in CODE_SUFFIXES:
         for name, rx in WARNING_PATTERNS:
             if rx.search(line):
@@ -140,16 +198,18 @@ def check_long_functions(path: str, text: str, added_lines: set[int] | None = No
             continue
         if 0 < node.lineno <= len(lines) and IGNORE_MARK in lines[node.lineno - 1]:
             continue
-        problems.append({
-            "file": path,
-            "line": node.lineno,
-            "severity": "warning",
-            "rule": "long-function",
-            "message": (
-                f"function `{node.name}` has {length} lines (limit {FUNCTION_LENGTH_LIMIT}); "
-                f"split it or add `# {IGNORE_MARK}` on the def line"
-            ),
-        })
+        problems.append(
+            {
+                "file": path,
+                "line": node.lineno,
+                "severity": "warning",
+                "rule": "long-function",
+                "message": (
+                    f"function `{node.name}` has {length} lines (limit {FUNCTION_LENGTH_LIMIT}); "
+                    f"split it or add `# {IGNORE_MARK}` on the def line"
+                ),
+            }
+        )
     return problems
 
 
@@ -195,17 +255,35 @@ def check_workflow_text(name: str, text: str) -> list[tuple[str, int, str, str]]
         if runner:
             value = runner.group(1).split("#", 1)[0].strip()
             if "macos-" in value or "windows-" in value:
-                findings.append(("warning", number, "costly-runner",
-                                 f"{value} consumes more free Actions minutes than ubuntu-latest"))
+                findings.append(
+                    (
+                        "warning",
+                        number,
+                        "costly-runner",
+                        f"{value} consumes more free Actions minutes than ubuntu-latest",
+                    )
+                )
             if "self-hosted" in value:
-                findings.append(("warning", number, "self-hosted-runner",
-                                 "needs an online self-hosted runner; use ubuntu-latest for automatic PR tests"))
+                findings.append(
+                    (
+                        "warning",
+                        number,
+                        "self-hosted-runner",
+                        "needs an online self-hosted runner; use ubuntu-latest for automatic PR tests",
+                    )
+                )
         cron = CRON_RE.search(stripped)
         if cron:
             minute = cron.group(1).split()[0]
             if minute == "*" or minute.startswith("*/"):
-                findings.append(("warning", number, "frequent-schedule",
-                                 "cron runs more often than hourly and burns free Actions minutes"))
+                findings.append(
+                    (
+                        "warning",
+                        number,
+                        "frequent-schedule",
+                        "cron runs more often than hourly and burns free Actions minutes",
+                    )
+                )
         match = WORKFLOW_USES_RE.search(stripped)
         if match:
             ref = match.group(1).strip("'\"")
@@ -216,12 +294,19 @@ def check_workflow_text(name: str, text: str) -> list[tuple[str, int, str, str]]
             else:
                 version = ref.rsplit("@", 1)[1]
                 if not WORKFLOW_SAFE_REF_RE.match(version):
-                    findings.append(("error", number, "unpinned-action",
-                                     f"action {ref} must use a version tag (v4) or commit SHA, not {version!r}"))
+                    findings.append(
+                        (
+                            "error",
+                            number,
+                            "unpinned-action",
+                            f"action {ref} must use a version tag (v4) or commit SHA, not {version!r}",
+                        )
+                    )
     return findings
 
 
 def check_workflows(root: Path) -> list[dict]:
+    """Scan all GitHub Actions workflow files under root for unsafe settings."""
     wf_dir = root / ".github" / "workflows"
     problems: list[dict] = []
     if not wf_dir.is_dir():
@@ -245,6 +330,7 @@ def _git(root: Path, *args: str) -> str:
 
 
 def scan_lines(root: Path, path: str, numbered_lines) -> list[dict]:
+    """Run line rules over one file's numbered lines and return findings."""
     problems: list[dict] = []
     if should_skip(path):
         return problems
@@ -255,6 +341,7 @@ def scan_lines(root: Path, path: str, numbered_lines) -> list[dict]:
 
 
 def scan_diff(root: Path, base: str) -> list[dict]:
+    """Scan added and modified lines in the git diff against base."""
     diff = _git(root, "diff", "--unified=0", "--no-color", "--diff-filter=ACMR", base, "--")
     by_file: dict[str, list[tuple[int, str]]] = {}
     for path, number, text in parse_added_lines(diff):
@@ -273,6 +360,7 @@ def scan_diff(root: Path, base: str) -> list[dict]:
 
 
 def scan_paths(root: Path, paths: list[str]) -> list[dict]:
+    """Scan the given repository-relative files completely and return findings."""
     problems: list[dict] = []
     for rel in paths:
         if should_skip(rel):
@@ -291,12 +379,15 @@ def scan_paths(root: Path, paths: list[str]) -> list[dict]:
 
 
 def scan_all(root: Path) -> list[dict]:
+    """Scan all git-tracked files in the repository completely."""
     tracked = _git(root, "ls-files").splitlines()
     return scan_paths(root, tracked)
 
 
-def collect(root: Path, base: str | None, files: list[str] | None, scan_everything: bool,
-            check_flows: bool = True) -> list[dict]:
+def collect(
+    root: Path, base: str | None, files: list[str] | None, scan_everything: bool, check_flows: bool = True
+) -> list[dict]:
+    """Collect findings from files, diff or all tracked files, plus workflow checks."""
     problems: list[dict] = []
     if files:
         problems.extend(scan_paths(root, files))
@@ -310,6 +401,7 @@ def collect(root: Path, base: str | None, files: list[str] | None, scan_everythi
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the slop guard CLI and return 1 on errors, 0 otherwise."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", default=".", help="repository root (default: current directory)")
     parser.add_argument("--base", default=None, help="git ref to diff against (default: HEAD working tree)")

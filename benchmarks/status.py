@@ -1,0 +1,9 @@
+"""Shared benchmark result status values and groups."""
+
+STATUS_OK = "ok"
+STATUS_TIMEOUT = "timeout"
+STATUS_FAILED = "failed"
+STATUS_ERROR = "error"
+
+STATUSES = (STATUS_OK, STATUS_TIMEOUT, STATUS_FAILED, STATUS_ERROR)
+FAILED_STATUSES = (STATUS_FAILED, STATUS_ERROR)

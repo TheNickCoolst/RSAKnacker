@@ -103,9 +103,19 @@ def test_demo_2048(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repeat: int)
 
 
 def test_interactive_demo_recomputes_each_series(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--demo-2048", "--repeat", "10", "--interactive", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--demo-2048",
+            "--repeat",
+            "10",
+            "--interactive",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     calls = []
 
     def measure(*args, **kwargs):
@@ -186,9 +196,7 @@ def test_runner_counts_worker_restarts_after_timeout(monkeypatch: pytest.MonkeyP
     assert runner_mod._WORKER_RESTARTS >= 1
 
 
-def test_cli_warmup_runs_extra_case_without_recording(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_warmup_runs_extra_case_without_recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     original = runner_mod.run_single_case
 
@@ -197,10 +205,25 @@ def test_cli_warmup_runs_extra_case_without_recording(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(runner_mod, "run_single_case", spy)
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "2",
-        "--timeout", "5", "--warmup", "--quiet", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "2",
+            "--timeout",
+            "5",
+            "--warmup",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert calls == ["fermat", "fermat", "fermat"]
@@ -213,10 +236,23 @@ def test_cli_bits_file_and_progress_output(
 ) -> None:
     bits_file = tmp_path / "bits.txt"
     bits_file.write_text("# Kommentar\n40, 32\n48\n32\n", encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits-file", str(bits_file), "--algorithms", "fermat,pollard_rho",
-        "--samples", "1", "--timeout", "5", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits-file",
+            str(bits_file),
+            "--algorithms",
+            "fermat,pollard_rho",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     out = capsys.readouterr().out
     data = json.loads((tmp_path / "latest.json").read_text())
@@ -226,10 +262,24 @@ def test_cli_bits_file_and_progress_output(
     assert "Fall 1 von 6" in out and "Fall 6 von 6" in out
 
     quiet_dir = tmp_path / "quiet"
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--quiet", "--output-dir", str(quiet_dir),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--quiet",
+            "--output-dir",
+            str(quiet_dir),
+        ],
+    )
     main()
     quiet_out = capsys.readouterr().out
     assert "Fall 1 von" not in quiet_out
@@ -240,7 +290,10 @@ def test_generate_suite_progress_callback_and_cli_output(
 ) -> None:
     seen: list[tuple[int, int]] = []
     suite = generate_suite(
-        [32, 40], samples=2, profile="balanced", seed=3,
+        [32, 40],
+        samples=2,
+        profile="balanced",
+        seed=3,
         progress=lambda done, total: seen.append((done, total)),
     )
     assert len(suite) == 4
@@ -272,12 +325,18 @@ def test_cpp_trial_division_idea_registered_and_factors(make_semiprime) -> None:
         assert algo.factor(prime) is None
 
 
-def test_cli_bits_file_missing_exits_with_code_2(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits-file", str(tmp_path / "missing.txt"), "--bits", "32",
-    ])
+def test_cli_bits_file_missing_exits_with_code_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits-file",
+            str(tmp_path / "missing.txt"),
+            "--bits",
+            "32",
+        ],
+    )
     with pytest.raises(SystemExit) as excinfo:
         main()
     assert excinfo.value.code == 2
@@ -286,16 +345,37 @@ def test_cli_bits_file_missing_exits_with_code_2(
 def test_leaderboard_sort_by_max_bits() -> None:
     rows = [
         CaseResult(
-            algorithm="fermat", category="baseline", profile="balanced", bits=32,
-            sample_index=1, n="15", status="ok", elapsed_sec=0.5, factors=["3", "5"],
+            algorithm="fermat",
+            category="baseline",
+            profile="balanced",
+            bits=32,
+            sample_index=1,
+            n="15",
+            status="ok",
+            elapsed_sec=0.5,
+            factors=["3", "5"],
         ),
         CaseResult(
-            algorithm="fermat", category="baseline", profile="balanced", bits=64,
-            sample_index=1, n="15", status="ok", elapsed_sec=0.5, factors=["3", "5"],
+            algorithm="fermat",
+            category="baseline",
+            profile="balanced",
+            bits=64,
+            sample_index=1,
+            n="15",
+            status="ok",
+            elapsed_sec=0.5,
+            factors=["3", "5"],
         ),
         CaseResult(
-            algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
-            sample_index=1, n="15", status="ok", elapsed_sec=0.01, factors=["3", "5"],
+            algorithm="pollard_rho",
+            category="baseline",
+            profile="balanced",
+            bits=32,
+            sample_index=1,
+            n="15",
+            status="ok",
+            elapsed_sec=0.01,
+            factors=["3", "5"],
         ),
     ]
     args = (rows, [32, 64], ["fermat", "pollard_rho"], ["balanced"], 15.0, 1)
@@ -306,10 +386,24 @@ def test_leaderboard_sort_by_max_bits() -> None:
 
 
 def test_environment_cpu_and_memory_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     env = data["environment"]
@@ -338,9 +432,7 @@ def test_preload_native_library_is_idempotent_and_timed() -> None:
     assert cpp.native_status()["load_sec"] == round(first, 6)
 
 
-def test_native_missing_compiler_reports_clear_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_native_missing_compiler_reports_clear_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import algorithms.cpp_factorizers as cpp
 
     source = Path(__file__).parents[1] / "native" / "fast_factor.cpp"
@@ -364,9 +456,7 @@ def test_native_missing_compiler_reports_clear_error(
     assert "g++" in str(status["error"])
 
 
-def test_help_contains_cli_examples(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_help_contains_cli_examples(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(sys, "argv", ["runner", "--help"])
     with pytest.raises(SystemExit) as excinfo:
         main()
@@ -380,11 +470,19 @@ def test_mermaid_curves_for_multiple_profiles() -> None:
     rows = []
     for prof in ("balanced", "close_primes"):
         for bits in (32, 40):
-            rows.append(CaseResult(
-                algorithm="fermat", category="baseline", profile=prof, bits=bits,
-                sample_index=1, n="15", status="ok", elapsed_sec=0.01 * bits,
-                factors=["3", "5"],
-            ))
+            rows.append(
+                CaseResult(
+                    algorithm="fermat",
+                    category="baseline",
+                    profile=prof,
+                    bits=bits,
+                    sample_index=1,
+                    n="15",
+                    status="ok",
+                    elapsed_sec=0.01 * bits,
+                    factors=["3", "5"],
+                )
+            )
     report = build_markdown_report(rows, [32, 40], ["fermat"], ["balanced", "close_primes"], 15.0, 1)
     assert "Fastest Runtime Curve (`balanced`)" in report
     assert "Fastest Runtime Curve (`close_primes`)" in report
@@ -393,18 +491,29 @@ def test_mermaid_curves_for_multiple_profiles() -> None:
 
 def test_timeout_mermaid_chart_only_when_timeouts_exist() -> None:
     ok = CaseResult(
-        algorithm="fermat", category="baseline", profile="balanced", bits=32,
-        sample_index=1, n="15", status="ok", elapsed_sec=0.01, factors=["3", "5"],
+        algorithm="fermat",
+        category="baseline",
+        profile="balanced",
+        bits=32,
+        sample_index=1,
+        n="15",
+        status="ok",
+        elapsed_sec=0.01,
+        factors=["3", "5"],
     )
     timeout = CaseResult(
-        algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
-        sample_index=1, n="15", status="timeout", elapsed_sec=15.0,
+        algorithm="pollard_rho",
+        category="baseline",
+        profile="balanced",
+        bits=32,
+        sample_index=1,
+        n="15",
+        status="timeout",
+        elapsed_sec=15.0,
     )
-    with_timeout = build_markdown_report(
-        [ok, timeout], [32], ["fermat", "pollard_rho"], ["balanced"], 15.0, 1
-    )
+    with_timeout = build_markdown_report([ok, timeout], [32], ["fermat", "pollard_rho"], ["balanced"], 15.0, 1)
     assert "Timeout Counts" in with_timeout
-    assert 'bar [0, 1]' in with_timeout
+    assert "bar [0, 1]" in with_timeout
     without_timeout = build_markdown_report([ok], [32], ["fermat"], ["balanced"], 15.0, 1)
     assert "Timeout Counts" not in without_timeout
 
@@ -413,15 +522,30 @@ def test_cli_compare_against_previous_json(tmp_path: Path, monkeypatch: pytest.M
     previous_dir = tmp_path / "previous"
     current_dir = tmp_path / "current"
     base_argv = [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--quiet",
+        "runner",
+        "--bits",
+        "32",
+        "--algorithms",
+        "fermat",
+        "--samples",
+        "1",
+        "--timeout",
+        "5",
+        "--quiet",
     ]
     monkeypatch.setattr(sys, "argv", [*base_argv, "--output-dir", str(previous_dir)])
     main()
-    monkeypatch.setattr(sys, "argv", [
-        *base_argv, "--compare", str(previous_dir / "latest.json"),
-        "--output-dir", str(current_dir),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            *base_argv,
+            "--compare",
+            str(previous_dir / "latest.json"),
+            "--output-dir",
+            str(current_dir),
+        ],
+    )
     main()
     data = json.loads((current_dir / "latest.json").read_text())
     rows = data["comparison"]
@@ -435,9 +559,7 @@ def test_cli_compare_against_previous_json(tmp_path: Path, monkeypatch: pytest.M
     assert "| Algorithm | Profil | Bits | Previous | Current | Delta | Factor |" in summary
 
 
-def test_cli_compare_invalid_file_exits_with_code_2(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_compare_invalid_file_exits_with_code_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bad = tmp_path / "bad.json"
     bad.write_text("not json", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["runner", "--bits", "32", "--compare", str(bad)])
@@ -474,9 +596,7 @@ def test_apply_worker_limits_sets_resource_limits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = []
-    monkeypatch.setattr(
-        runner_mod.resource, "setrlimit", lambda kind, values: calls.append((kind, values))
-    )
+    monkeypatch.setattr(runner_mod.resource, "setrlimit", lambda kind, values: calls.append((kind, values)))
     runner_mod._apply_worker_limits(128, 3)
     assert (runner_mod.resource.RLIMIT_AS, (128 * 1024 * 1024, 128 * 1024 * 1024)) in calls
     assert (runner_mod.resource.RLIMIT_CPU, (3, 3)) in calls
@@ -520,8 +640,13 @@ def test_spawn_worker_roundtrip_with_main_guard(tmp_path: Path) -> None:
     )
     env = dict(os.environ, PYTHONPATH=str(repo_root))
     proc = subprocess.run(
-        [sys.executable, str(script)], cwd=repo_root, env=env,
-        capture_output=True, text=True, timeout=30, check=False,
+        [sys.executable, str(script)],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
     assert proc.returncode == 0, proc.stderr
     assert "ok ['3', '5'] None" in proc.stdout
@@ -532,8 +657,12 @@ def test_spawn_worker_roundtrip_with_main_guard(tmp_path: Path) -> None:
 def test_importing_runner_module_does_not_start_cli() -> None:
     repo_root = Path(runner_mod.__file__).resolve().parents[1]
     proc = subprocess.run(
-        [sys.executable, "-c", "import benchmarks.runner"], cwd=repo_root,
-        capture_output=True, text=True, timeout=30, check=False,
+        [sys.executable, "-c", "import benchmarks.runner"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
     assert proc.returncode == 0 and proc.stdout == "" and proc.stderr == ""
 
@@ -555,13 +684,26 @@ def test_custom_idea_template_contract() -> None:
     assert isinstance(template.last_stats, dict)
 
 
-def test_cli_no_isolation_skips_worker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--no-isolation", "--quiet", "--output-dir", str(tmp_path),
-    ])
+def test_cli_no_isolation_skips_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--no-isolation",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["no_isolation"] is True
@@ -573,11 +715,28 @@ def test_cli_no_isolation_skips_worker(
 def test_cli_worker_limit_flags_and_validation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--memory-limit-mb", "512", "--cpu-limit-sec", "10",
-        "--quiet", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--memory-limit-mb",
+            "512",
+            "--cpu-limit-sec",
+            "10",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["memory_limit_mb"] == 512
@@ -629,7 +788,9 @@ def test_load_cases_from_csv_and_validation(tmp_path: Path) -> None:
     with_header.write_text("n,note\n15,small\n21,small\n143,larger\n", encoding="utf-8")
     cases = load_cases_from_csv(with_header)
     assert [(c.n, c.bits, c.profile, c.sample_index) for c in cases] == [
-        (15, 4, "csv", 1), (21, 5, "csv", 2), (143, 8, "csv", 3),
+        (15, 4, "csv", 1),
+        (21, 5, "csv", 2),
+        (143, 8, "csv", 3),
     ]
     headerless = tmp_path / "headerless.csv"
     headerless.write_text(" 15 \n\n21\n", encoding="utf-8")
@@ -650,15 +811,25 @@ def test_load_cases_from_csv_and_validation(tmp_path: Path) -> None:
         load_cases_from_csv(tmp_path / "missing.csv")
 
 
-def test_cli_input_csv_runs_custom_cases(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_input_csv_runs_custom_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     csv_path = tmp_path / "cases.csv"
     csv_path.write_text("n\n15\n21\n143\n", encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--input-csv", str(csv_path), "--algorithms", "fermat",
-        "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--input-csv",
+            str(csv_path),
+            "--algorithms",
+            "fermat",
+            "--timeout",
+            "5",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["input_source"] == "csv"
@@ -783,18 +954,43 @@ def test_worker_stop_skips_sentinel_when_process_already_dead() -> None:
 
 
 def test_cli_csv_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "2",
-        "--timeout", "5", "--quiet", "--csv", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "2",
+            "--timeout",
+            "5",
+            "--quiet",
+            "--csv",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     with (tmp_path / "results.csv").open(encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
     assert len(rows) == len(data["results"]) == 2
     assert list(rows[0]) == [
-        "algorithm", "category", "profile", "bits", "sample_index", "run_index",
-        "n", "status", "elapsed_sec", "peak_rss_kb", "factors", "error",
+        "algorithm",
+        "category",
+        "profile",
+        "bits",
+        "sample_index",
+        "run_index",
+        "n",
+        "status",
+        "elapsed_sec",
+        "peak_rss_kb",
+        "factors",
+        "error",
     ]
     assert rows[0]["peak_rss_kb"] != ""
     for row, result in zip(rows, data["results"], strict=True):
@@ -809,33 +1005,56 @@ def test_cli_compact_json_is_smaller(tmp_path: Path, monkeypatch: pytest.MonkeyP
     outputs = {}
     for name, extra in (("pretty", []), ("compact", ["--compact-json"])):
         out = tmp_path / name
-        monkeypatch.setattr(sys, "argv", [
-            "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-            "--timeout", "5", "--quiet", "--output-dir", str(out), *extra,
-        ])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "runner",
+                "--bits",
+                "32",
+                "--algorithms",
+                "fermat",
+                "--samples",
+                "1",
+                "--timeout",
+                "5",
+                "--quiet",
+                "--output-dir",
+                str(out),
+                *extra,
+            ],
+        )
         main()
         outputs[name] = (out / "latest.json").read_bytes()
     pretty = json.loads(outputs["pretty"])
     compact = json.loads(outputs["compact"])
     assert pretty["config"] == compact["config"]
+
     def strip_time(rows: list[dict]) -> list[dict]:
-        return [
-            {k: v for k, v in row.items() if k not in ("elapsed_sec", "peak_rss_kb")} for row in rows
-        ]
+        return [{k: v for k, v in row.items() if k not in ("elapsed_sec", "peak_rss_kb")} for row in rows]
+
     assert strip_time(pretty["results"]) == strip_time(compact["results"])
     assert len(outputs["compact"]) < len(outputs["pretty"])
     assert b"\n" not in outputs["compact"]
 
 
-def test_step_summary_written_once_per_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_step_summary_written_once_per_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     summary = tmp_path / "step-summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--demo-2048", "--samples", "1", "--interactive", "--quiet",
-        "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--demo-2048",
+            "--samples",
+            "1",
+            "--interactive",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     answers = iter(["", "q"])
     monkeypatch.setattr("builtins.input", lambda: next(answers))
     main()
@@ -843,13 +1062,25 @@ def test_step_summary_written_once_per_run(
     assert text.count("# 🔐 RSAKnacker") == 1
 
 
-def test_cli_records_worker_restart_reasons_in_json(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "72", "--algorithms", "trial_division", "--samples", "1",
-        "--timeout", "0.05", "--quiet", "--output-dir", str(tmp_path),
-    ])
+def test_cli_records_worker_restart_reasons_in_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "72",
+            "--algorithms",
+            "trial_division",
+            "--samples",
+            "1",
+            "--timeout",
+            "0.05",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     env = data["environment"]
@@ -940,13 +1171,26 @@ def test_cli_rejects_non_positive_numbers(
     assert flag in capsys.readouterr().err
 
 
-def test_cli_dedups_sorts_bits_and_records_metadata(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "48, 32,48,40", "--algorithms", "fermat", "--profile", "close_primes",
-        "--samples", "1", "--timeout", "5", "--output-dir", str(tmp_path),
-    ])
+def test_cli_dedups_sorts_bits_and_records_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "48, 32,48,40",
+            "--algorithms",
+            "fermat",
+            "--profile",
+            "close_primes",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["bits"] == [32, 40, 48]
@@ -968,8 +1212,15 @@ def test_markdown_report_handles_empty_results() -> None:
 
 def test_markdown_report_lists_failed_cases() -> None:
     failed = CaseResult(
-        algorithm="fermat", category="baseline", profile="balanced", bits=32,
-        sample_index=1, n="15", status="failed", elapsed_sec=0.01, error="Invalid | result",
+        algorithm="fermat",
+        category="baseline",
+        profile="balanced",
+        bits=32,
+        sample_index=1,
+        n="15",
+        status="failed",
+        elapsed_sec=0.01,
+        error="Invalid | result",
     )
     report = build_markdown_report([failed], [32], ["fermat"], ["balanced"], 15.0, 1)
     assert "Fehlgeschlagene Fälle" in report
@@ -981,8 +1232,14 @@ def test_markdown_report_lists_failed_cases() -> None:
 def test_markdown_report_shortens_large_n_in_failed_cases() -> None:
     big_n = "1234567890" * 8
     failed = CaseResult(
-        algorithm="fermat", category="baseline", profile="balanced", bits=2048,
-        sample_index=1, n=big_n, status="failed", elapsed_sec=0.01,
+        algorithm="fermat",
+        category="baseline",
+        profile="balanced",
+        bits=2048,
+        sample_index=1,
+        n=big_n,
+        status="failed",
+        elapsed_sec=0.01,
         error=f"Invalid result for n={big_n}",
     )
     report = build_markdown_report([failed], [2048], ["fermat"], ["balanced"], 15.0, 1)
@@ -994,19 +1251,41 @@ def test_markdown_report_shortens_large_n_in_failed_cases() -> None:
 def test_markdown_report_uses_median_and_separate_timeout_counts() -> None:
     rows = [
         CaseResult(
-            algorithm="fermat", category="baseline", profile="balanced", bits=32,
-            sample_index=i, n="15", status="ok", elapsed_sec=t, factors=["3", "5"],
+            algorithm="fermat",
+            category="baseline",
+            profile="balanced",
+            bits=32,
+            sample_index=i,
+            n="15",
+            status="ok",
+            elapsed_sec=t,
+            factors=["3", "5"],
         )
         for i, t in enumerate((0.01, 0.02, 0.03, 0.04, 1.0), start=1)
     ]
-    rows.append(CaseResult(
-        algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
-        sample_index=1, n="15", status="ok", elapsed_sec=0.5, factors=["3", "5"],
-    ))
+    rows.append(
+        CaseResult(
+            algorithm="pollard_rho",
+            category="baseline",
+            profile="balanced",
+            bits=32,
+            sample_index=1,
+            n="15",
+            status="ok",
+            elapsed_sec=0.5,
+            factors=["3", "5"],
+        )
+    )
     rows.extend(
         CaseResult(
-            algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
-            sample_index=i, n="15", status="timeout", elapsed_sec=15.0,
+            algorithm="pollard_rho",
+            category="baseline",
+            profile="balanced",
+            bits=32,
+            sample_index=i,
+            n="15",
+            status="timeout",
+            elapsed_sec=15.0,
         )
         for i in (2, 3)
     )
@@ -1024,22 +1303,48 @@ def test_percentile_and_runtime_statistics() -> None:
     assert runner_mod._percentile([1.0, 2.0, 3.0, 4.0, 5.0], 95.0) == pytest.approx(4.8)
     rows = [
         CaseResult(
-            algorithm="fermat", category="baseline", profile="balanced", bits=32,
-            sample_index=i, n="15", status="ok", elapsed_sec=t, factors=["3", "5"],
+            algorithm="fermat",
+            category="baseline",
+            profile="balanced",
+            bits=32,
+            sample_index=i,
+            n="15",
+            status="ok",
+            elapsed_sec=t,
+            factors=["3", "5"],
         )
         for i, t in enumerate((0.01, 0.02, 0.03, 0.04, 1.0), start=1)
     ]
     stats = runner_mod._runtime_statistics(rows)
     assert stats["fermat"] == {
-        "ok_count": 5, "median_sec": 0.03, "p50_sec": 0.03, "p95_sec": pytest.approx(0.808),
+        "ok_count": 5,
+        "median_sec": 0.03,
+        "p50_sec": 0.03,
+        "p95_sec": pytest.approx(0.808),
     }
 
 
 def test_cli_writes_statistics_to_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat,pollard_rho", "--profile", "balanced",
-        "--samples", "1", "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat,pollard_rho",
+            "--profile",
+            "balanced",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert set(data["statistics"]) == {"fermat", "pollard_rho"}
@@ -1051,9 +1356,7 @@ def test_cli_writes_statistics_to_json(tmp_path: Path, monkeypatch: pytest.Monke
     assert "Runtime Percentiles" in summary
 
 
-def test_cli_rejects_duplicate_algorithms(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_cli_rejects_duplicate_algorithms(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(sys, "argv", ["runner", "--algorithms", "fermat, fermat", "--bits", "32"])
     with pytest.raises(SystemExit) as excinfo:
         main()
@@ -1062,10 +1365,23 @@ def test_cli_rejects_duplicate_algorithms(
 
 
 def test_cli_tolerates_spaces_in_lists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", " 32 , 40 ", "--algorithms", " fermat , pollard_rho ",
-        "--samples", "1", "--timeout", "5", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            " 32 , 40 ",
+            "--algorithms",
+            " fermat , pollard_rho ",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["bits"] == [32, 40]
@@ -1079,13 +1395,24 @@ def test_presets_are_sorted_and_valid() -> None:
         assert all(size >= 16 for size in sizes)
 
 
-def test_cli_preset_quick_sets_bits_and_reports(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--preset", "quick", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--output-dir", str(tmp_path),
-    ])
+def test_cli_preset_quick_sets_bits_and_reports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--preset",
+            "quick",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["preset"] == "quick"
@@ -1098,18 +1425,30 @@ def test_cli_preset_quick_sets_bits_and_reports(
 def test_cli_preset_overrides_bits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--preset", "extreme", "--bits", "16,20", "--algorithms", "fermat",
-        "--samples", "1", "--dry-run", "--output-dir", str(tmp_path / "out"),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--preset",
+            "extreme",
+            "--bits",
+            "16,20",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--dry-run",
+            "--output-dir",
+            str(tmp_path / "out"),
+        ],
+    )
     main()
     out = capsys.readouterr().out
     assert "Dry run: 7 cases" in out and "48-bit" in out and "16-bit" not in out
 
 
-def test_cli_rejects_unknown_preset(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_cli_rejects_unknown_preset(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(sys, "argv", ["runner", "--preset", "turbo"])
     with pytest.raises(SystemExit) as excinfo:
         main()
@@ -1117,12 +1456,19 @@ def test_cli_rejects_unknown_preset(
     assert "--preset" in capsys.readouterr().err
 
 
-def test_cli_demo_2048_overrides_preset(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--demo-2048", "--preset", "quick", "--output-dir", str(tmp_path),
-    ])
+def test_cli_demo_2048_overrides_preset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--demo-2048",
+            "--preset",
+            "quick",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["bits"] == [2048]
@@ -1132,10 +1478,22 @@ def test_cli_demo_2048_overrides_preset(
 def test_cli_dry_run_prints_cases_without_measuring(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--dry-run", "--output-dir", str(tmp_path / "out"),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--dry-run",
+            "--output-dir",
+            str(tmp_path / "out"),
+        ],
+    )
     main()
     out = capsys.readouterr().out
     assert "Dry run: 1 cases" in out and "n=" in out
@@ -1145,10 +1503,24 @@ def test_cli_dry_run_prints_cases_without_measuring(
 def test_cli_quiet_suppresses_terminal_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--quiet", "--timeout", "5", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--quiet",
+            "--timeout",
+            "5",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     assert capsys.readouterr().out == ""
     assert (tmp_path / "latest.json").exists() and (tmp_path / "summary.md").exists()
@@ -1166,13 +1538,25 @@ def test_cli_demo_only_flags_are_validated(
     assert f"{flag} requires --demo-2048" in capsys.readouterr().err
 
 
-def test_cli_demo_2048_overrides_other_options(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--demo-2048", "--samples", "1", "--bits", "32", "--profile", "smooth",
-        "--algorithms", "fermat", "--output-dir", str(tmp_path),
-    ])
+def test_cli_demo_2048_overrides_other_options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--demo-2048",
+            "--samples",
+            "1",
+            "--bits",
+            "32",
+            "--profile",
+            "smooth",
+            "--algorithms",
+            "fermat",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["bits"] == [2048]
@@ -1194,8 +1578,16 @@ def test_cli_list_algorithms_skips_measurement(
 
 def test_cli_parallel_jobs_matches_sequential(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     base = [
-        "runner", "--bits", "32,40", "--algorithms", "fermat,pollard_rho",
-        "--samples", "1", "--timeout", "5", "--quiet",
+        "runner",
+        "--bits",
+        "32,40",
+        "--algorithms",
+        "fermat,pollard_rho",
+        "--samples",
+        "1",
+        "--timeout",
+        "5",
+        "--quiet",
     ]
     monkeypatch.setattr(sys, "argv", [*base, "--output-dir", str(tmp_path / "seq")])
     main()
@@ -1233,12 +1625,25 @@ def test_markdown_report_shows_parallel_when_enabled() -> None:
 
 def test_markdown_report_without_successes_and_timeout_counts() -> None:
     timeout = CaseResult(
-        algorithm="fermat", category="baseline", profile="balanced", bits=32,
-        sample_index=1, n="15", status="timeout", elapsed_sec=15.0,
+        algorithm="fermat",
+        category="baseline",
+        profile="balanced",
+        bits=32,
+        sample_index=1,
+        n="15",
+        status="timeout",
+        elapsed_sec=15.0,
     )
     ok = CaseResult(
-        algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
-        sample_index=1, n="15", status="ok", elapsed_sec=0.01, factors=["3", "5"],
+        algorithm="pollard_rho",
+        category="baseline",
+        profile="balanced",
+        bits=32,
+        sample_index=1,
+        n="15",
+        status="ok",
+        elapsed_sec=0.01,
+        factors=["3", "5"],
     )
     report = build_markdown_report([timeout, ok], [32], ["fermat", "pollard_rho"], ["balanced"], 15.0, 1)
     assert "1 ok, 1 timeout, 0 failed, 0 error" in report
@@ -1249,12 +1654,25 @@ def test_markdown_report_without_successes_and_timeout_counts() -> None:
 def test_markdown_tables_use_two_decimals() -> None:
     rows = [
         CaseResult(
-            algorithm="fermat", category="baseline", profile="balanced", bits=32,
-            sample_index=1, n="15", status="ok", elapsed_sec=0.0123, factors=["3", "5"],
+            algorithm="fermat",
+            category="baseline",
+            profile="balanced",
+            bits=32,
+            sample_index=1,
+            n="15",
+            status="ok",
+            elapsed_sec=0.0123,
+            factors=["3", "5"],
         ),
         CaseResult(
-            algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
-            sample_index=1, n="15", status="timeout", elapsed_sec=12.0,
+            algorithm="pollard_rho",
+            category="baseline",
+            profile="balanced",
+            bits=32,
+            sample_index=1,
+            n="15",
+            status="timeout",
+            elapsed_sec=12.0,
         ),
     ]
     report = build_markdown_report(rows, [32], ["fermat", "pollard_rho"], ["balanced"], 12.0, 1)
@@ -1306,8 +1724,15 @@ def test_trial_division_wheel_2310_vs_9699690_cost_and_gain() -> None:
 
 def test_report_language_english_and_german_default() -> None:
     failed = CaseResult(
-        algorithm="fermat", category="baseline", profile="balanced", bits=32,
-        sample_index=1, n="15", status="failed", elapsed_sec=0.01, error="Invalid result",
+        algorithm="fermat",
+        category="baseline",
+        profile="balanced",
+        bits=32,
+        sample_index=1,
+        n="15",
+        status="failed",
+        elapsed_sec=0.01,
+        error="Invalid result",
     )
     args = ([failed], [32], ["fermat"], ["balanced"], 15.0, 1)
     german = build_markdown_report(*args)
@@ -1330,10 +1755,26 @@ def test_report_language_english_and_german_default() -> None:
 def test_cli_lang_english_and_invalid_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--quiet", "--lang", "en", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--quiet",
+            "--lang",
+            "en",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["lang"] == "en"
@@ -1352,7 +1793,15 @@ def test_cli_color_flag_and_auto_tty(
 ) -> None:
     monkeypatch.delenv("NO_COLOR", raising=False)
     base = [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1", "--timeout", "5",
+        "runner",
+        "--bits",
+        "32",
+        "--algorithms",
+        "fermat",
+        "--samples",
+        "1",
+        "--timeout",
+        "5",
     ]
     monkeypatch.setattr(sys, "argv", [*base, "--color", "always", "--output-dir", str(tmp_path / "always")])
     main()
@@ -1367,6 +1816,7 @@ def test_cli_color_flag_and_auto_tty(
     assert "\033[" not in capsys.readouterr().out
     assert runner_mod._color_enabled("never") is False
     assert runner_mod._color_enabled("always") is True
+
     class FakeTerminal:
         def isatty(self) -> bool:
             return True
@@ -1385,23 +1835,28 @@ def test_verify_factors_targeted_mutants_are_killed() -> None:
     assert verify_factors(15, (3, 5)) is True
     mutants = {
         "no_lower_bound": (
-            lambda n, r: r is not None and len(r) == 2 and all(isinstance(x, int) for x in r)
-            and r[0] * r[1] == n,
+            lambda n, r: r is not None and len(r) == 2 and all(isinstance(x, int) for x in r) and r[0] * r[1] == n,
             (15, (-3, -5)),
         ),
         "no_product_check": (
-            lambda n, r: r is not None and len(r) == 2 and all(isinstance(x, int) for x in r)
-            and 1 < r[0] < n and 1 < r[1] < n,
+            lambda n, r: (
+                r is not None and len(r) == 2 and all(isinstance(x, int) for x in r) and 1 < r[0] < n and 1 < r[1] < n
+            ),
             (15, (3, 6)),
         ),
         "no_int_check": (
-            lambda n, r: r is not None and len(r) == 2 and 1 < r[0] < n and 1 < r[1] < n
-            and r[0] * r[1] == n,
+            lambda n, r: r is not None and len(r) == 2 and 1 < r[0] < n and 1 < r[1] < n and r[0] * r[1] == n,
             (15, (3.0, 5.0)),
         ),
         "no_length_check": (
-            lambda n, r: r is not None and len(r) >= 2 and all(isinstance(x, int) for x in r[:2])
-            and 1 < r[0] < n and 1 < r[1] < n and r[0] * r[1] == n,
+            lambda n, r: (
+                r is not None
+                and len(r) >= 2
+                and all(isinstance(x, int) for x in r[:2])
+                and 1 < r[0] < n
+                and 1 < r[1] < n
+                and r[0] * r[1] == n
+            ),
             (15, (3, 5, 1)),
         ),
     }
@@ -1489,10 +1944,7 @@ def test_williams_p1_tries_multiple_seeds() -> None:
 
     assert len(_SEED_VALUES) >= 5 and 3 in _SEED_VALUES
     n = 32717 * 139091
-    assert any(
-        _williams_stage(n, seed, 2_000, _small_primes(2_000)) is not None
-        for seed in _SEED_VALUES
-    )
+    assert any(_williams_stage(n, seed, 2_000, _small_primes(2_000)) is not None for seed in _SEED_VALUES)
     res = ALGORITHMS["williams_p1"].factor(n)
     assert res is not None and verify_factors(n, res)
 
@@ -1562,15 +2014,21 @@ def test_load_cached_suite_rejects_invalid_payloads(tmp_path: Path) -> None:
 
     write({"version": dataset_mod.CACHE_VERSION, "key": key, "cases": "nope"})
     assert dataset_mod.load_cached_suite(cache_dir, key) is None
-    write({
-        "version": dataset_mod.CACHE_VERSION, "key": key,
-        "cases": [{"bits": 16, "profile": "balanced", "sample_index": 1, "n": 15, "p": 3}],
-    })
+    write(
+        {
+            "version": dataset_mod.CACHE_VERSION,
+            "key": key,
+            "cases": [{"bits": 16, "profile": "balanced", "sample_index": 1, "n": 15, "p": 3}],
+        }
+    )
     assert dataset_mod.load_cached_suite(cache_dir, key) is None
-    write({
-        "version": dataset_mod.CACHE_VERSION, "key": key,
-        "cases": [{"bits": 16, "profile": "balanced", "sample_index": 1, "n": 16, "p": 3, "q": 5}],
-    })
+    write(
+        {
+            "version": dataset_mod.CACHE_VERSION,
+            "key": key,
+            "cases": [{"bits": 16, "profile": "balanced", "sample_index": 1, "n": 16, "p": 3, "q": 5}],
+        }
+    )
     assert dataset_mod.load_cached_suite(cache_dir, key) is None
     write({"version": dataset_mod.CACHE_VERSION + 1, "key": key, "cases": []})
     assert dataset_mod.load_cached_suite(cache_dir, key) is None
@@ -1613,15 +2071,23 @@ def test_generate_suite_cache_roundtrip_and_keys(tmp_path: Path) -> None:
         dataset_mod.generate_semiprime = original
 
 
-def test_cli_dataset_cache_reuses_generated_suite(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_dataset_cache_reuses_generated_suite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import benchmarks.dataset as dataset_mod
 
     cache_dir = tmp_path / "suite-cache"
     base = [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--quiet", "--dataset-cache", str(cache_dir),
+        "runner",
+        "--bits",
+        "32",
+        "--algorithms",
+        "fermat",
+        "--samples",
+        "1",
+        "--timeout",
+        "5",
+        "--quiet",
+        "--dataset-cache",
+        str(cache_dir),
     ]
     monkeypatch.setattr(sys, "argv", [*base, "--output-dir", str(tmp_path / "first")])
     main()
@@ -1640,13 +2106,27 @@ def test_cli_dataset_cache_reuses_generated_suite(
     assert second_data["results"][0]["status"] == "ok"
 
 
-def test_cli_accepts_unbalanced_profile(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "trial_division", "--profile", "unbalanced",
-        "--samples", "1", "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
-    ])
+def test_cli_accepts_unbalanced_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "trial_division",
+            "--profile",
+            "unbalanced",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     data = json.loads((tmp_path / "latest.json").read_text())
     assert data["config"]["profile"] == "unbalanced"
@@ -1700,17 +2180,23 @@ def test_fermat_lehman_idea_factors_and_edges() -> None:
 
 
 @pytest.mark.skipif("fork" not in mp.get_all_start_methods(), reason="fork context required")
-def test_worker_traceback_is_optional_in_json(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_worker_traceback_is_optional_in_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     def boom(n):
         raise RuntimeError("boom-test")
 
     monkeypatch.setattr(ALGORITHMS["fermat"], "factor", boom)
     base = [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--quiet",
+        "runner",
+        "--bits",
+        "32",
+        "--algorithms",
+        "fermat",
+        "--samples",
+        "1",
+        "--timeout",
+        "5",
+        "--quiet",
     ]
     with_tb = tmp_path / "with_tb"
     monkeypatch.setattr(sys, "argv", [*base, "--worker-traceback", "--output-dir", str(with_tb)])
@@ -1731,8 +2217,15 @@ def test_worker_traceback_is_optional_in_json(
 
 def test_markdown_report_names_profile_column_clearly() -> None:
     failed = CaseResult(
-        algorithm="fermat", category="baseline", profile="balanced", bits=32,
-        sample_index=1, n="15", status="failed", elapsed_sec=0.01, error="Invalid result",
+        algorithm="fermat",
+        category="baseline",
+        profile="balanced",
+        bits=32,
+        sample_index=1,
+        n="15",
+        status="failed",
+        elapsed_sec=0.01,
+        error="Invalid result",
     )
     report = build_markdown_report([failed], [32], ["fermat"], ["balanced"], 15.0, 1)
     assert "| Algorithm | Profil | Bits | Sample | N | Status | Error |" in report
@@ -1753,18 +2246,26 @@ def test_algorithm_registry_coverage_against_unknown_names() -> None:
             assert name in message
 
 
-def test_ctrl_c_in_interactive_wait_exits_cleanly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_ctrl_c_in_interactive_wait_exits_cleanly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     def interrupt():
         raise KeyboardInterrupt
 
     monkeypatch.setattr("builtins.input", interrupt)
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--demo-2048", "--samples", "1", "--interactive", "--quiet",
-        "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--demo-2048",
+            "--samples",
+            "1",
+            "--interactive",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     assert (tmp_path / "latest.json").exists()
     assert runner_mod._WORKER is None
@@ -1778,10 +2279,24 @@ def test_ctrl_c_during_run_stops_worker_and_exits_cleanly(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(runner_mod, "_run_cases", interrupt)
-    monkeypatch.setattr(sys, "argv", [
-        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
-        "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--quiet",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
     main()
     assert "Abgebrochen" in capsys.readouterr().err
     assert runner_mod._WORKER is None

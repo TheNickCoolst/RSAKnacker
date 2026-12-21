@@ -19,6 +19,7 @@ class HybridPortfolioIdeaV1(Factorizer):
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the adaptive portfolio of cheap probes and Brent Rho."""
         if n <= 3:
             return None
         if n % 2 == 0:
@@ -47,7 +48,39 @@ class HybridPortfolioIdeaV1(Factorizer):
 
         # Phase 3: Quick p-1 probe (catches smooth primes in < 1.5 ms)
         base = 2
-        for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127):
+        for p in (
+            2,
+            3,
+            5,
+            7,
+            11,
+            13,
+            17,
+            19,
+            23,
+            29,
+            31,
+            37,
+            41,
+            43,
+            47,
+            53,
+            59,
+            61,
+            67,
+            71,
+            73,
+            79,
+            83,
+            89,
+            97,
+            101,
+            103,
+            107,
+            109,
+            113,
+            127,
+        ):
             pk = p
             while pk * p <= 1024:
                 pk *= p

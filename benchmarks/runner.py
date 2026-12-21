@@ -1,4 +1,5 @@
 """CLI and orchestration for RSA factorization benchmarks."""
+
 from __future__ import annotations
 
 import argparse
@@ -53,6 +54,7 @@ from benchmarks.reporting import _median as _median
 from benchmarks.reporting import _percentile as _percentile
 from benchmarks.reporting import _shorten_error as _shorten_error
 from benchmarks.reporting import _shorten_n as _shorten_n
+from benchmarks.status import STATUS_ERROR, STATUS_OK, STATUS_TIMEOUT
 from benchmarks.worker import _apply_worker_limits as _apply_worker_limits
 from benchmarks.worker import (
     _cpu_info,
@@ -117,8 +119,11 @@ class _WorkerProcess:
         self._proc = ctx.Process(  # type: ignore[attr-defined]
             target=_worker_loop,
             args=(
-                self._tasks, self._results,
-                _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC, _WORKER_TRACEBACK,
+                self._tasks,
+                self._results,
+                _WORKER_MEMORY_LIMIT_MB,
+                _WORKER_CPU_LIMIT_SEC,
+                _WORKER_TRACEBACK,
             ),
             daemon=True,
         )
@@ -144,7 +149,7 @@ class _WorkerProcess:
 
     def run(self, algo_name: str, n: int, timeout: float) -> _Outcome:
         if not self._proc.is_alive():
-            return "error", 0.0, None, "Worker exited without returning a result", None
+            return STATUS_ERROR, 0.0, None, "Worker exited without returning a result", None
 
         task_id = _next_task_id()
         self._tasks.put((task_id, algo_name, n))
@@ -152,12 +157,12 @@ class _WorkerProcess:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return "timeout", timeout, None, None, None
+                return STATUS_TIMEOUT, timeout, None, None, None
             try:
                 reply = self._results.get(timeout=min(remaining, 0.05))
             except queue.Empty:
                 if not self._proc.is_alive():
-                    return "error", 0.0, None, "Worker exited without returning a result", None
+                    return STATUS_ERROR, 0.0, None, "Worker exited without returning a result", None
                 continue
             # Drop late replies from earlier tasks so they never answer a new case.
             if not isinstance(reply, tuple) or len(reply) != 6 or reply[0] != task_id:
@@ -195,11 +200,10 @@ class _WorkerProcess:
         self._close_queues()
 
 
-
 _WORKER: _WorkerProcess | None = None
 _WORKER_LOCK = threading.Lock()
 _WORKER_RESTARTS = 0
-_WORKER_RESTART_REASONS: dict[str, int] = {"timeout": 0, "crash": 0}
+_WORKER_RESTART_REASONS: dict[str, int] = {STATUS_TIMEOUT: 0, "crash": 0}
 
 
 def _shutdown_worker() -> None:
@@ -219,13 +223,13 @@ def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
         try:
             return _measure(algo_name, n)
         except Exception as exc:
-            return "error", 0.0, None, _format_worker_error(exc), None
+            return STATUS_ERROR, 0.0, None, _format_worker_error(exc), None
     with _WORKER_LOCK:
         if _WORKER is None:
             _WORKER = _WorkerProcess()
         outcome = _WORKER.run(algo_name, n, timeout)
-        if outcome[0] == "timeout" or not _WORKER.is_alive():
-            reason = "timeout" if outcome[0] == "timeout" else "crash"
+        if outcome[0] == STATUS_TIMEOUT or not _WORKER.is_alive():
+            reason = STATUS_TIMEOUT if outcome[0] == STATUS_TIMEOUT else "crash"
             _WORKER.stop()
             _WORKER = None
             _WORKER_RESTARTS += 1
@@ -251,8 +255,8 @@ class _WorkerPool:
             worker = self._free.get()
             try:
                 outcome = worker.run(algo_name, n, timeout)
-                if outcome[0] == "timeout" or not worker.is_alive():
-                    reason = "timeout" if outcome[0] == "timeout" else "crash"
+                if outcome[0] == STATUS_TIMEOUT or not worker.is_alive():
+                    reason = STATUS_TIMEOUT if outcome[0] == STATUS_TIMEOUT else "crash"
                     old = worker
                     worker.stop()
                     worker = _WorkerProcess()
@@ -269,7 +273,7 @@ class _WorkerPool:
             for future in futures:
                 future.result()
         return [
-            item if item is not None else ("error", 0.0, None, "Missing parallel result", None)
+            item if item is not None else (STATUS_ERROR, 0.0, None, "Missing parallel result", None)
             for item in outcomes
         ]
 
@@ -281,9 +285,13 @@ class _WorkerPool:
 def run_single_case(
     algo_name: str, category: str, case: BenchmarkCase, timeout: float, *, demo_fixture: bool = False
 ) -> CaseResult:
+    """Run one benchmark case, optionally through the isolated worker, and return its result."""
     if (
-        demo_fixture and not _NO_ISOLATION and algo_name == "fermat"
-        and timeout > 0 and threading.current_thread() is threading.main_thread()
+        demo_fixture
+        and not _NO_ISOLATION
+        and algo_name == "fermat"
+        and timeout > 0
+        and threading.current_thread() is threading.main_thread()
     ):
         if hasattr(signal, "SIGALRM") and signal.getsignal(signal.SIGALRM) is _demo_expired:
             outcome = _run_demo_fixture(case.n, timeout, _WORKER_TRACEBACK)
@@ -291,7 +299,8 @@ def run_single_case(
             # Standalone callers do not have a series-wide handler.
             with _demo_timer(True) as available:
                 outcome = (
-                    _run_demo_fixture(case.n, timeout, _WORKER_TRACEBACK) if available
+                    _run_demo_fixture(case.n, timeout, _WORKER_TRACEBACK)
+                    if available
                     else _run_isolated(algo_name, case.n, timeout)
                 )
     else:
@@ -313,12 +322,14 @@ def run_single_case(
 
 
 def load_cases_from_csv(path: Path) -> list[BenchmarkCase]:
+    """Read test numbers from the first column or an 'n' header column of a CSV file."""
     try:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         raise ValueError(f"could not read file: {exc}") from exc
     rows = [
-        (idx, row) for idx, row in enumerate(csv.reader(io.StringIO(text)), start=1)
+        (idx, row)
+        for idx, row in enumerate(csv.reader(io.StringIO(text)), start=1)
         if any(cell.strip() for cell in row)
     ]
     if not rows:
@@ -366,6 +377,7 @@ def _interactive_encoder():
 
 
 def main() -> None:
+    """Parse CLI arguments and run the benchmark, report writer and output files."""
     global _WORKER_RESTARTS, _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC, _NO_ISOLATION
     global _WORKER_TRACEBACK
     parser = argparse.ArgumentParser(
@@ -374,60 +386,83 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--demo-2048", action="store_true",
+        "--demo-2048",
+        action="store_true",
         help="Use synthetic 2048-bit close-prime examples with Fermat. Overrides bits, profile and algorithms.",
     )
     parser.add_argument("--bits", default="32,40,48,56,64", help="Comma-separated RSA bit sizes")
     parser.add_argument(
-        "--bits-file", default=None,
+        "--bits-file",
+        default=None,
         help="Read bit sizes from a file (comma, space or newline separated; # comments skipped).",
     )
     parser.add_argument(
-        "--input-csv", default=None, metavar="PATH",
+        "--input-csv",
+        default=None,
+        metavar="PATH",
         help="Read test numbers from a CSV file (first column or an 'n' header column).",
     )
     parser.add_argument(
-        "--dataset-cache", default=None, metavar="DIR",
+        "--dataset-cache",
+        default=None,
+        metavar="DIR",
         help="Cache generated test suites as JSON in DIR and reuse them for equal parameters.",
     )
     parser.add_argument(
-        "--warmup", action="store_true",
+        "--warmup",
+        action="store_true",
         help="Run one untimed warmup case per algorithm before the measured cases.",
     )
     parser.add_argument(
-        "--leaderboard-sort", choices=["wins", "max_bits"], default="wins",
+        "--leaderboard-sort",
+        choices=["wins", "max_bits"],
+        default="wins",
         help="Leaderboard order: wins (default) or max_bits.",
     )
     parser.add_argument(
-        "--lang", choices=["de", "en"], default="de",
+        "--lang",
+        choices=["de", "en"],
+        default="de",
         help="Language of the Markdown report: de (default) or en.",
     )
     parser.add_argument(
-        "--color", choices=["auto", "always", "never"], default="auto",
+        "--color",
+        choices=["auto", "always", "never"],
+        default="auto",
         help="Color terminal progress output: auto (TTY only, default), always or never.",
     )
     parser.add_argument(
-        "--compare", default=None, metavar="PATH",
+        "--compare",
+        default=None,
+        metavar="PATH",
         help="Compare results against an earlier latest.json and add a diff table.",
     )
     parser.add_argument(
-        "--memory-limit-mb", type=int, default=None,
+        "--memory-limit-mb",
+        type=int,
+        default=None,
         help="Set a memory limit (RLIMIT_AS) in the worker process (POSIX only).",
     )
     parser.add_argument(
-        "--cpu-limit-sec", type=int, default=None,
+        "--cpu-limit-sec",
+        type=int,
+        default=None,
         help="Set a CPU time limit (RLIMIT_CPU) in the worker process (POSIX only).",
     )
     parser.add_argument(
-        "--no-isolation", action="store_true",
+        "--no-isolation",
+        action="store_true",
         help="Run cases in the main process without worker isolation or timeout (debugging).",
     )
     parser.add_argument(
-        "--worker-traceback", action="store_true",
+        "--worker-traceback",
+        action="store_true",
         help="Store the full Python traceback in the JSON error text when a worker case fails.",
     )
     parser.add_argument(
-        "--preset", choices=sorted(PRESETS), default=None,
+        "--preset",
+        choices=sorted(PRESETS),
+        default=None,
         help="Named bit-size preset: quick, standard or extreme. Overrides --bits.",
     )
     parser.add_argument("--algorithms", default="all", help="Comma-separated algorithm names or 'all'")
@@ -441,29 +476,35 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=3, help="Number of RSA keys per bit size")
     parser.add_argument("--repeat", type=int, default=1, help="Run the same --demo-2048 samples this many times")
     parser.add_argument(
-        "--interactive", action="store_true",
+        "--interactive",
+        action="store_true",
         help="Keep the demo open and press Enter to run another full series without restarting Python.",
     )
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
     parser.add_argument("--output-dir", default="results", help="Directory for JSON & Markdown output")
     parser.add_argument("--version", action="version", version=f"RSAKnacker {RUNNER_VERSION}")
     parser.add_argument(
-        "--dry-run", action="store_true",
+        "--dry-run",
+        action="store_true",
         help="Generate the test suite and print its cases without running measurements.",
     )
     parser.add_argument("--quiet", action="store_true", help="Suppress per-case lines and the report on stdout.")
     parser.add_argument("--csv", action="store_true", help="Also write results.csv with one row per case.")
     parser.add_argument(
-        "--compact-json", action="store_true",
+        "--compact-json",
+        action="store_true",
         help="Write latest.json without indentation to reduce its size.",
     )
     parser.add_argument(
-        "--jobs", type=int, default=1,
+        "--jobs",
+        type=int,
+        default=1,
         help="Worker processes running cases in parallel (default: 1). "
         "Values > 1 are marked as parallel in the report and distort single timings.",
     )
     parser.add_argument(
-        "--list-algorithms", action="store_true",
+        "--list-algorithms",
+        action="store_true",
         help="List all registered algorithms with category and description, then exit.",
     )
     args = parser.parse_args()
@@ -557,15 +598,19 @@ def main() -> None:
     elif use_fixtures:
         # The default suite's public inputs only. The worker must still find both factors.
         inputs = Path(__file__).with_name("demo_2048.txt").read_text(encoding="ascii").splitlines()
-        cases = [BenchmarkCase(2048, "close_primes", i, int(n)) for i, n in enumerate(inputs[:args.samples], 1)]
+        cases = [BenchmarkCase(2048, "close_primes", i, int(n)) for i, n in enumerate(inputs[: args.samples], 1)]
         if len(cases) != args.samples or any(c.n.bit_length() != 2048 for c in cases):
             raise ValueError("Invalid 2048-bit demo inputs")
     else:
+
         def show_generation_progress(done: int, total: int) -> None:
             print(f"Erzeuge Fall {done} von {total}", flush=True)
 
         cases = generate_suite(
-            bit_sizes=bit_sizes, samples=args.samples, profile=args.profile, seed=args.seed,
+            bit_sizes=bit_sizes,
+            samples=args.samples,
+            profile=args.profile,
+            seed=args.seed,
             cache_dir=args.dataset_cache,
             progress=None if args.quiet or args.dry_run else show_generation_progress,
         )
@@ -592,7 +637,14 @@ def main() -> None:
                 print("\nAbgebrochen.", file=sys.stderr, flush=True)
                 return
             md_report = _write_results(
-                args, bit_sizes, algo_names, profiles, results, use_fixtures, prep_seconds, write_report,
+                args,
+                bit_sizes,
+                algo_names,
+                profiles,
+                results,
+                use_fixtures,
+                prep_seconds,
+                write_report,
                 compare_payload,
             )
             if not wrote_step_summary:
@@ -604,7 +656,9 @@ def main() -> None:
             if not args.interactive:
                 return
             duration = _format_duration(time.perf_counter() - start)
-            print(f"Testserie inklusive Berichten in {duration} abgeschlossen. Enter wiederholt, q beendet.", flush=True)
+            print(
+                f"Testserie inklusive Berichten in {duration} abgeschlossen. Enter wiederholt, q beendet.", flush=True
+            )
             try:
                 if input().strip():
                     return
@@ -613,9 +667,7 @@ def main() -> None:
                 return
 
 
-def _run_warmup(
-    args: argparse.Namespace, algo_names: list[str], cases: Sequence[BenchmarkCase], timed: bool
-) -> None:
+def _run_warmup(args: argparse.Namespace, algo_names: list[str], cases: Sequence[BenchmarkCase], timed: bool) -> None:
     if not args.warmup or not cases:
         return
     warmup_case = cases[0]
@@ -624,8 +676,12 @@ def _run_warmup(
 
 
 def _run_cases(
-    args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
-    cases: Sequence[BenchmarkCase], timed: bool,
+    args: argparse.Namespace,
+    bit_sizes: list[int],
+    algo_names: list[str],
+    profiles: list[str],
+    cases: Sequence[BenchmarkCase],
+    timed: bool,
 ) -> list[CaseResult]:
     _run_warmup(args, algo_names, cases, timed)
     if args.jobs > 1 and not args.demo_2048 and not args.no_isolation:
@@ -651,7 +707,7 @@ def _run_cases(
                                 bits=case.bits,
                                 sample_index=case.sample_index,
                                 n=str(case.n),
-                                status="timeout",
+                                status=STATUS_TIMEOUT,
                                 elapsed_sec=args.timeout,
                             )
                         )
@@ -662,11 +718,9 @@ def _run_cases(
                     label = f"Run {run_index}/{args.repeat} | " if args.repeat > 1 else ""
                     for case in bit_cases:
                         progress += 1
-                        res = run_single_case(
-                            algo.name, algo.category, case, timeout=args.timeout, demo_fixture=timed
-                        )
+                        res = run_single_case(algo.name, algo.category, case, timeout=args.timeout, demo_fixture=timed)
                         res.run_index = run_index
-                        if not args.quiet and (not args.interactive or res.status != "ok"):
+                        if not args.quiet and (not args.interactive or res.status != STATUS_OK):
                             print(
                                 f"Fall {progress} von {total_cases} | "
                                 f"[{label}{prof} | {bits:3d}-bit | #{case.sample_index}] "
@@ -676,14 +730,17 @@ def _run_cases(
                         results.append(res)
                         algo_bit_results.append(res)
 
-                if algo_bit_results and all(r.status == "timeout" for r in algo_bit_results):
+                if algo_bit_results and all(r.status == STATUS_TIMEOUT for r in algo_bit_results):
                     timed_out_bit[(algo.name, prof)] = bits
 
     return results
 
 
 def _run_cases_parallel(
-    args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
+    args: argparse.Namespace,
+    bit_sizes: list[int],
+    algo_names: list[str],
+    profiles: list[str],
     cases: Sequence[BenchmarkCase],
 ) -> list[CaseResult]:
     entries: list[tuple[str, int, str, int, BenchmarkCase]] = []
@@ -732,14 +789,21 @@ def _run_cases_parallel(
 
 
 def _write_results(
-    args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
-    results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, bytes], None],
+    args: argparse.Namespace,
+    bit_sizes: list[int],
+    algo_names: list[str],
+    profiles: list[str],
+    results: list[CaseResult],
+    use_fixtures: bool,
+    prep_seconds: float,
+    write_report: Callable[[str, bytes], None],
     compare_payload: dict[str, object] | None = None,
 ) -> str:
     parallel = args.jobs > 1 and not args.demo_2048
     comparison = (
         _compare_results(results, compare_payload["results"])  # type: ignore[arg-type]
-        if compare_payload is not None else None
+        if compare_payload is not None
+        else None
     )
     # latest.json schema (JSON_SCHEMA_VERSION = 1):
     #   schema_version   int    schema revision for this payload layout.
@@ -787,7 +851,8 @@ def _write_results(
             "worker_restart_reasons": dict(_WORKER_RESTART_REASONS),
             "worker_start_sec": round(_WORKER_START_SECONDS[-1], 6) if _WORKER_START_SECONDS else None,
             "worker_start_sec_avg": round(sum(_WORKER_START_SECONDS) / len(_WORKER_START_SECONDS), 6)
-            if _WORKER_START_SECONDS else None,
+            if _WORKER_START_SECONDS
+            else None,
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
@@ -830,13 +895,17 @@ def _write_results(
         source_key = "prep_source_fixtures" if use_fixtures else "prep_source_generated"
         source = report_text[source_key]
         if args.repeat > 1:
-            passed = sum(r.status == "ok" for r in results)
-            md_report += "\n" + report_text["runs"].format(
-                repeat=args.repeat, samples=args.samples, passed=passed, total=len(results)
-            ) + "\n"
-        md_report += "\n" + report_text["prep_note"].format(
-            source=source, duration=_format_duration(prep_seconds)
-        ) + "\n"
+            passed = sum(r.status == STATUS_OK for r in results)
+            md_report += (
+                "\n"
+                + report_text["runs"].format(
+                    repeat=args.repeat, samples=args.samples, passed=passed, total=len(results)
+                )
+                + "\n"
+            )
+        md_report += (
+            "\n" + report_text["prep_note"].format(source=source, duration=_format_duration(prep_seconds)) + "\n"
+        )
     write_report("summary.md", md_report.encode("utf-8"))
     if not args.quiet:
         print("\n" + md_report)

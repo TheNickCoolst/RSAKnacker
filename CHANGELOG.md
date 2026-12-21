@@ -4,6 +4,9 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- Formatierung mit `ruff format` vereinheitlicht; Makefile-Ziel `format`, Formatprüfung in `lint` und CI sowie README ergänzt. Tote Konstante `WHEEL_MODULUS` entfernt; alle Hilfsfunktionen geprüft (Re-Exports und Test-Imports bleiben erhalten).
+- Statuswerte in `benchmarks/status.py` zentralisiert und doppelte Report-/Vergleichslogik in `benchmarks/reporting.py` und `benchmarks/compare_runs.py` reduziert; JSON- und CLI-Ausgaben bleiben unverändert.
+- Fehlende API-Docstrings für öffentliche Funktionen, Klassen und Methoden ergänzt.
 - `pyproject.toml` mit Regeln für `ruff` und `mypy` ergänzt; Lint- und Typ-Hinweise ohne Verhaltensänderung bereinigt; Makefile um `lint` und `typecheck` erweitert und README aktualisiert.
 - Lokaler Slop-Guard-Pre-Commit-Hook über `scripts/install_hooks.sh` und Makefile-Ziel `hooks` ergänzt.
 - Workflow-Rechte geprüft: `contents: read` als Standard, Schreibrechte nur gezielt für Auto-Merge und CodeQL.

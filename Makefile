@@ -2,7 +2,7 @@ PYTHON ?= python3
 BENCH_ARGS ?= --preset quick --timeout 12 --samples 3 --output-dir results
 GUARD_ARGS ?= --base HEAD
 
-.PHONY: install install-dev test lint typecheck bench guard hooks
+.PHONY: install install-dev test format lint typecheck bench guard hooks
 
 install:
 	$(PYTHON) -m pip install -r requirements.txt
@@ -13,8 +13,12 @@ install-dev:
 test:
 	$(PYTHON) -m pytest -q
 
+format:
+	$(PYTHON) -m ruff format .
+
 lint:
 	$(PYTHON) -m ruff check .
+	$(PYTHON) -m ruff format --check .
 
 typecheck:
 	$(PYTHON) -m mypy

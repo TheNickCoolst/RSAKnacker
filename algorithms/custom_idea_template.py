@@ -29,5 +29,6 @@ class CustomIdeaTemplate(Factorizer):
         self.last_stats: dict[str, int] = {}
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Raise until a custom factorization idea is implemented."""
         self.last_stats = {"steps": 0}
         raise NotImplementedError("Implement your custom factorization idea here.")

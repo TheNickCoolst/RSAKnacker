@@ -44,9 +44,7 @@ def _next_block_size(current: int, found_relation: bool, max_size: int) -> int:
     return min(max_size, current * 2)
 
 
-def _gf2_insert(
-    pivots: dict[int, tuple[int, int]], parity_mask: int, combination_mask: int
-) -> tuple[int | None, int]:
+def _gf2_insert(pivots: dict[int, tuple[int, int]], parity_mask: int, combination_mask: int) -> tuple[int | None, int]:
     """Insert one bit-packed GF(2) row and return (dependency mask, XOR count)."""
     pm = parity_mask
     cm = combination_mask
@@ -122,6 +120,8 @@ def _tonelli_shanks(n: int, p: int) -> int | None:
 
 
 class QuadraticSieveFactorizer(Factorizer):
+    """Baseline quadratic sieve with GF(2) bitmask elimination."""
+
     name = "quadratic_sieve"
     description = "Sub-exponential Quadratic Sieve with Tonelli-Shanks & bit-packed GF(2) elimination."
     category = "baseline"
@@ -133,6 +133,7 @@ class QuadraticSieveFactorizer(Factorizer):
     MEMORY_LIMIT_BYTES = 16 * 1024 * 1024
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the quadratic sieve and record stats in ``last_stats``."""
         stats: dict[str, int] = {
             "initial_sieve_interval": 0,
             "largest_sieve_interval": 0,
@@ -251,21 +252,15 @@ class QuadraticSieveFactorizer(Factorizer):
                 dep_mask, xors = _gf2_insert(pivots, parity_mask, 1 << rel_idx)
                 stats["gf2_xor_ops"] += xors
                 if dep_mask is not None:
-                    factor = self._extract_factor(
-                        n, factor_base, relations_x, relations_exp, dep_mask
-                    )
+                    factor = self._extract_factor(n, factor_base, relations_x, relations_exp, dep_mask)
                     if factor is not None:
                         return factor
 
             start += used_size
             block_size = _next_block_size(used_size, found_relation, self.MAX_BLOCK_SIZE)
             stats["largest_sieve_interval"] = max(stats["largest_sieve_interval"], block_size)
-            peak = _estimate_memory_bytes(
-                sieve, factor_base, roots, log_primes, pivots, relations_x, relations_exp
-            )
-            stats["estimated_peak_memory_bytes"] = max(
-                stats["estimated_peak_memory_bytes"], peak
-            )
+            peak = _estimate_memory_bytes(sieve, factor_base, roots, log_primes, pivots, relations_x, relations_exp)
+            stats["estimated_peak_memory_bytes"] = max(stats["estimated_peak_memory_bytes"], peak)
             if peak > self.MEMORY_LIMIT_BYTES:
                 return None
         return None

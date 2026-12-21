@@ -7,6 +7,7 @@ Iteration and time limits (deterministic, no wall-clock limit inside factor()):
 - Maximum curves per factor() call: 64.
 - Standard benchmark timeouts are enforced externally by the runner's worker.
 """
+
 from __future__ import annotations
 
 import math
@@ -59,9 +60,7 @@ def _montgomery_ladder(k: int, x1: int, z1: int, a24: int, n: int) -> tuple[int,
     return x0, z0
 
 
-def _ecm_stage2(
-    n: int, x: int, z: int, a24: int, stage2_primes: list[int]
-) -> int | None:
+def _ecm_stage2(n: int, x: int, z: int, a24: int, stage2_primes: list[int]) -> int | None:
     product = 1
     for idx, prime in enumerate(stage2_primes):
         _, zq = _montgomery_ladder(prime, x, z, a24, n)
@@ -79,11 +78,14 @@ def _ecm_stage2(
 
 
 class ECMFactorizer(Factorizer):
+    """Baseline Lenstra ECM with Montgomery x-only coordinates (stages 1+2)."""
+
     name = "ecm"
     description = "Lenstra's Elliptic Curve Method (Montgomery x-only coordinates, Stages 1+2)."
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with Lenstra's elliptic curve method."""
         if n <= 3:
             return None
         if n % 2 == 0:

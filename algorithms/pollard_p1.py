@@ -14,6 +14,7 @@ Known failure causes (returns ``None``):
 
 Bounds: ``2000, 20000, 100000, 500000``; bases: ``2, 3, 5, 7, 11``.
 """
+
 from __future__ import annotations
 
 import math
@@ -53,11 +54,14 @@ def _p1_stage(n: int, base: int, bound: int, primes: list[int]) -> int | None:
 
 
 class PollardPMinusOneFactorizer(Factorizer):
+    """Baseline Pollard p-1 method with multiple bases and smoothness bounds."""
+
     name = "pollard_p1"
     description = "Pollard's p-1 method with multiple bases (exploits smooth p-1 factors)."
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with Pollard's p-1 method across bounds and bases."""
         if n <= 3:
             return None
         if n % 2 == 0:
