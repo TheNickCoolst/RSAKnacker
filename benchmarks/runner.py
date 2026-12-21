@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -200,6 +201,50 @@ def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
         return outcome
 
 
+class _WorkerPool:
+    """Fixed set of isolated workers for parallel case execution."""
+
+    def __init__(self, jobs: int) -> None:
+        self._jobs = jobs
+        self._free: queue.Queue[_WorkerProcess] = queue.Queue()
+        self._workers = [_WorkerProcess() for _ in range(jobs)]
+        for worker in self._workers:
+            self._free.put(worker)
+
+    def run_many(self, tasks: list[tuple[str, int, float]]) -> list[_Outcome]:
+        global _WORKER_RESTARTS
+        outcomes: list[_Outcome | None] = [None] * len(tasks)
+
+        def execute(index: int, algo_name: str, n: int, timeout: float) -> None:
+            global _WORKER_RESTARTS
+            worker = self._free.get()
+            try:
+                outcome = worker.run(algo_name, n, timeout)
+                if outcome[0] == "timeout" or not worker.is_alive():
+                    old = worker
+                    worker.stop()
+                    worker = _WorkerProcess()
+                    self._workers[self._workers.index(old)] = worker
+                    with _WORKER_LOCK:
+                        _WORKER_RESTARTS += 1
+            finally:
+                self._free.put(worker)
+            outcomes[index] = outcome
+
+        with ThreadPoolExecutor(max_workers=self._jobs) as executor:
+            futures = [executor.submit(execute, i, *task) for i, task in enumerate(tasks)]
+            for future in futures:
+                future.result()
+        return [
+            item if item is not None else ("error", 0.0, None, "Missing parallel result")
+            for item in outcomes
+        ]
+
+    def stop(self) -> None:
+        while not self._free.empty():
+            self._free.get_nowait().stop()
+
+
 def run_single_case(
     algo_name: str, category: str, case: BenchmarkCase, timeout: float, *, demo_fixture: bool = False
 ) -> CaseResult:
@@ -281,6 +326,8 @@ def build_markdown_report(
     timeout: float,
     samples: int,
     preset: str | None = None,
+    jobs: int = 1,
+    parallel: bool = False,
 ) -> str:
     """Build the Markdown summary with status counts, leaderboard, tables and curve."""
     status_counts = {status: 0 for status in ("ok", "timeout", "failed", "error")}
@@ -292,7 +339,9 @@ def build_markdown_report(
         "",
         f"- **Timestamp (UTC):** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
         f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine()}` | **{os.cpu_count()} CPU Cores**",
-        f"- **Config:** {f'Preset=`{preset}` | ' if preset else ''}Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
+        f"- **Config:** {f'Preset=`{preset}` | ' if preset else ''}"
+        f"{f'Parallel=`{jobs} workers` (timings may be distorted) | ' if parallel else ''}"
+        f"Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
         f"- **Runner:** {RUNNER_VERSION} | **Status:** {status_counts['ok']} ok, {status_counts['timeout']} timeout, "
         f"{status_counts['failed']} failed, {status_counts['error']} error",
         "",
@@ -547,6 +596,11 @@ def main() -> None:
     )
     parser.add_argument("--quiet", action="store_true", help="Suppress per-case lines and the report on stdout.")
     parser.add_argument(
+        "--jobs", type=int, default=1,
+        help="Worker processes running cases in parallel (default: 1). "
+        "Values > 1 are marked as parallel in the report and distort single timings.",
+    )
+    parser.add_argument(
         "--list-algorithms", action="store_true",
         help="List all registered algorithms with category and description, then exit.",
     )
@@ -564,6 +618,8 @@ def main() -> None:
         parser.error("--samples must be positive")
     if args.repeat < 1:
         parser.error("--repeat must be positive")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     if args.repeat != 1 and not args.demo_2048:
         parser.error("--repeat requires --demo-2048")
     if args.interactive and not args.demo_2048:
@@ -632,6 +688,8 @@ def _run_cases(
     args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
     cases: Sequence[BenchmarkCase], timed: bool,
 ) -> list[CaseResult]:
+    if args.jobs > 1 and not args.demo_2048:
+        return _run_cases_parallel(args, bit_sizes, algo_names, profiles, cases)
     results: list[CaseResult] = []
     timed_out_bit: dict[tuple[str, str], int] = {}
 
@@ -679,10 +737,55 @@ def _run_cases(
     return results
 
 
+def _run_cases_parallel(
+    args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
+    cases: Sequence[BenchmarkCase],
+) -> list[CaseResult]:
+    entries: list[tuple[str, int, str, int, BenchmarkCase]] = []
+    for prof in profiles:
+        for bits in bit_sizes:
+            bit_cases = [c for c in cases if c.profile == prof and c.bits == bits]
+            for name in algo_names:
+                for run_index in range(1, args.repeat + 1):
+                    for case in bit_cases:
+                        entries.append((prof, bits, name, run_index, case))
+
+    pool = _WorkerPool(args.jobs)
+    try:
+        outcomes = pool.run_many([(name, case.n, args.timeout) for _, _, name, _, case in entries])
+    finally:
+        pool.stop()
+
+    results: list[CaseResult] = []
+    for (prof, bits, name, run_index, case), (status, elapsed, factors, err) in zip(entries, outcomes):
+        res = CaseResult(
+            algorithm=name,
+            category=ALGORITHMS[name].category,
+            profile=prof,
+            bits=bits,
+            sample_index=case.sample_index,
+            n=_decimal(case.n),
+            status=status,
+            elapsed_sec=elapsed,
+            factors=factors,
+            error=err,
+            run_index=run_index,
+        )
+        if not args.quiet and not args.interactive:
+            print(
+                f"[parallel {prof} | {bits:3d}-bit | #{case.sample_index}] "
+                f"{name:22s} -> {res.status:7s} ({_format_duration(elapsed)})",
+                flush=True,
+            )
+        results.append(res)
+    return results
+
+
 def _write_results(
     args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
     results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, bytes], None],
 ) -> None:
+    parallel = args.jobs > 1 and not args.demo_2048
     json_payload = {
         "schema_version": JSON_SCHEMA_VERSION,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -692,6 +795,8 @@ def _write_results(
             "bits": bit_sizes,
             "algorithms": algo_names,
             "preset": args.preset,
+            "parallel": parallel,
+            "jobs": args.jobs,
             "profile": args.profile,
             "timeout": args.timeout,
             "samples": args.samples,
@@ -721,6 +826,8 @@ def _write_results(
         timeout=args.timeout,
         samples=args.samples,
         preset=args.preset,
+        jobs=args.jobs,
+        parallel=parallel,
     )
     if args.demo_2048:
         source = "gespeicherte Testzahlen" if use_fixtures else "neu erzeugte Testzahlen"

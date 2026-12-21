@@ -5,7 +5,7 @@ Die Nummern sind fest und werden nicht verschoben.
 
 ## A. Performance & Benchmark-Tempo (001–020)
 
-- [ ] 001 Fälle parallel auf mehreren Kernen rechnen und im Report als „parallel“ kennzeichnen (verfälscht Einzelmessungen)
+- [x] 001 Fälle parallel auf mehreren Kernen rechnen und im Report als „parallel“ kennzeichnen (verfälscht Einzelmessungen)
 - [ ] 002 Trial-Division mit Rad 9699690 testen und Startkosten gegen Rechengewinn abwägen
 - [ ] 003 Trial-Division in C++ als Idee ergänzen, nicht als Baseline
 - [ ] 004 Native C++-Bibliothek beim Start vorladen und Ladezeit getrennt ausweisen
