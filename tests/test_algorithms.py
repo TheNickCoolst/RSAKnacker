@@ -1118,10 +1118,65 @@ def test_close_primes_profile_keeps_gap() -> None:
 
 def test_profile_all_order_and_seed_variation() -> None:
     suite = generate_suite([32], samples=1, profile="all", seed=3)
-    assert [c.profile for c in suite] == ["balanced", "close_primes", "smooth"]
+    assert [c.profile for c in suite] == ["balanced", "close_primes", "smooth", "unbalanced"]
     a = generate_suite([32], samples=1, profile="balanced", seed=1)
     b = generate_suite([32], samples=1, profile="balanced", seed=2)
     assert a[0].n != b[0].n
+
+
+def test_unbalanced_profile_generates_small_and_large_factor() -> None:
+    rng = random.Random("unbalanced")
+    for bits in (32, 40, 48):
+        case = generate_semiprime(bits=bits, rng=rng, profile="unbalanced")
+        assert case.n.bit_length() == bits and case.p * case.q == case.n
+        assert case.p.bit_length() == max(2, bits // 3)
+        assert case.q.bit_length() == bits - case.p.bit_length()
+        assert is_probable_prime(case.p) and is_probable_prime(case.q)
+    suite = generate_suite([32], samples=1, profile="all", seed=5)
+    assert any(c.profile == "unbalanced" for c in suite)
+
+
+def test_pollard_p1_tries_multiple_bases() -> None:
+    from algorithms.pollard_p1 import _BASES, _p1_stage, _small_primes
+
+    assert len(_BASES) >= 3 and 2 in _BASES
+    n = 7 * 59393
+    primes = _small_primes(2_000)
+    assert _p1_stage(n, 2, 2_000, primes) is None
+    assert _p1_stage(n, 3, 2_000, primes) == 7
+    res = ALGORITHMS["pollard_p1"].factor(n)
+    assert res is not None and verify_factors(n, res)
+
+
+def test_williams_p1_tries_multiple_seeds() -> None:
+    from algorithms.williams_p_plus_1 import _SEED_VALUES, _small_primes, _williams_stage
+
+    assert len(_SEED_VALUES) >= 5 and 3 in _SEED_VALUES
+    n = 32717 * 139091
+    assert any(
+        _williams_stage(n, seed, 2_000, _small_primes(2_000)) is not None
+        for seed in _SEED_VALUES
+    )
+    res = ALGORITHMS["williams_p1"].factor(n)
+    assert res is not None and verify_factors(n, res)
+
+
+def test_cli_accepts_unbalanced_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "trial_division", "--profile", "unbalanced",
+        "--samples", "1", "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["profile"] == "unbalanced"
+    row = data["results"][0]
+    assert row["profile"] == "unbalanced" and row["status"] == "ok"
+    p, q = map(int, row["factors"])
+    assert p * q == int(row["n"])
+    assert min(p.bit_length(), q.bit_length()) == 10
 
 
 def test_large_bits_keep_exact_length() -> None:

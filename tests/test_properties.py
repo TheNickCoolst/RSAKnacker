@@ -24,7 +24,7 @@ def test_verify_factors_rejects_bad_values() -> None:
     assert verify_factors(n, (5, 3)) is True
 
 
-@pytest.mark.parametrize("profile", ["balanced", "close_primes", "smooth"])
+@pytest.mark.parametrize("profile", ["balanced", "close_primes", "smooth", "unbalanced"])
 def test_generated_semiprimes_are_valid(profile: str) -> None:
     rng = random.Random(f"prop:{profile}")
     for bits in (16, 20, 24, 28):
@@ -46,7 +46,7 @@ def test_algorithm_result_contract_on_random_semiprimes(algo_name: str) -> None:
     """Every algorithm must either return None or a verified factor pair. Never a wrong pair."""
     algo = ALGORITHMS[algo_name]
     rng = random.Random(f"algo:{algo_name}")
-    for profile in ("balanced", "close_primes", "smooth"):
+    for profile in ("balanced", "close_primes", "smooth", "unbalanced"):
         for _ in range(3):
             case = generate_semiprime(bits=20, rng=rng, profile=profile)
             res = algo.factor(case.n)
@@ -58,7 +58,7 @@ def test_algorithm_result_contract_on_random_semiprimes(algo_name: str) -> None:
 def test_trial_division_always_factors_random_semiprimes() -> None:
     algo = ALGORITHMS["trial_division"]
     rng = random.Random("trial-division")
-    for profile in ("balanced", "close_primes", "smooth"):
+    for profile in ("balanced", "close_primes", "smooth", "unbalanced"):
         for _ in range(5):
             case = generate_semiprime(bits=20, rng=rng, profile=profile)
             res = algo.factor(case.n)
@@ -77,7 +77,7 @@ def test_generate_suite_is_deterministic() -> None:
     second = generate_suite([16, 20], samples=3, profile="all", seed=7)
     key = lambda c: (c.bits, c.profile, c.sample_index, c.n, c.p, c.q)  # noqa: E731
     assert [key(c) for c in first] == [key(c) for c in second]
-    assert len(first) == 18
+    assert len(first) == 24
     assert all(verify_factors(c.n, (c.p, c.q)) for c in first)
 
 

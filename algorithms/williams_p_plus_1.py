@@ -28,9 +28,29 @@ def _lucas_v(k: int, p_val: int, n: int) -> int:
     return v0
 
 
+_SEED_VALUES = (3, 5, 7, 11, 13, 17)
+
+
+def _williams_stage(n: int, seed: int, bound: int, primes: list[int]) -> int | None:
+    v = seed % n
+    for idx, p in enumerate(primes):
+        pk = p
+        while pk * p <= bound:
+            pk *= p
+        v = _lucas_v(pk, v, n)
+        if idx % 32 == 0:
+            g = math.gcd(v - 2, n)
+            if 1 < g < n:
+                return g
+            if g == n:
+                return None
+    g = math.gcd(v - 2, n)
+    return g if 1 < g < n else None
+
+
 class WilliamsPPlusOneFactorizer(Factorizer):
     name = "williams_p1"
-    description = "Williams' p+1 factorization using Lucas sequences (exploits smooth p+1)."
+    description = "Williams' p+1 factorization using multiple Lucas seeds (exploits smooth p+1)."
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -41,20 +61,11 @@ class WilliamsPPlusOneFactorizer(Factorizer):
 
         for bound in (2_000, 15_000, 60_000):
             primes = _small_primes(bound)
-            for seed_p in (3, 5, 7, 11, 13):
-                v = seed_p % n
-                for idx, p in enumerate(primes):
-                    pk = p
-                    while pk * p <= bound:
-                        pk *= p
-                    v = _lucas_v(pk, v, n)
-                    if idx % 32 == 0:
-                        g = math.gcd(v - 2, n)
-                        if 1 < g < n:
-                            return g, n // g
-                        if g == n:
-                            break
-                g = math.gcd(v - 2, n)
-                if 1 < g < n:
+            for seed in _SEED_VALUES:
+                common = math.gcd(seed, n)
+                if 1 < common < n:
+                    return common, n // common
+                g = _williams_stage(n, seed, bound, primes)
+                if g is not None:
                     return g, n // g
         return None
