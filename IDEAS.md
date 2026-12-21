@@ -13,8 +13,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 006 Batch-Größe im Rho-Batch-GCD systematisch messen
 - [ ] 007 Fermat um Lehman-Multiplikatoren als neue Idee ergänzen
 - [ ] 008 Python-ECM um Stufe 2 erweitern
-- [ ] 009 Pollard p-1 mit mehreren Basen laufen lassen
-- [ ] 010 Williams p+1 mit mehreren Startwerten laufen lassen
+- [x] 009 Pollard p-1 mit mehreren Basen laufen lassen
+- [x] 010 Williams p+1 mit mehreren Startwerten laufen lassen
 - [ ] 011 Siebintervall im Python-QS vergrößern und messen
 - [ ] 012 GF(2)-Schritt im Python-QS vektorisieren
 - [x] 013 Aufwärmlauf vor der Messung per --warmup anbieten
@@ -109,7 +109,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 090 Test: close_primes hält die Mindestdistanz ein
 - [x] 091 Seed-Format im Docstring von generate_suite dokumentieren
 - [x] 092 Test: Ergebnis von generate_suite ist ein RSACase mit p und q
-- [ ] 093 Profil „unbalanced“ vorschlagen
+- [x] 093 Profil „unbalanced“ vorschlagen
 - [ ] 094 Import eigener Testzahlen aus CSV
 - [ ] 095 Fortschritt beim Erzeugen vieler Fälle anzeigen
 - [ ] 096 Generierte Fälle zwischenspeichern

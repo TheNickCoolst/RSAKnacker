@@ -108,7 +108,17 @@ def generate_semiprime(bits: int, rng: random.Random, profile: str = "balanced")
                 if p != q and (p * q).bit_length() == bits:
                     return RSACase(bits=bits, profile=profile, sample_index=0, n=p * q, p=min(p, q), q=max(p, q))
 
-    raise ValueError(f"Unknown profile '{profile}'. Use: balanced, close_primes, smooth")
+    if profile == "unbalanced":
+        # One deliberately small factor (~1/3 of the bits) and one large factor.
+        small_bits = max(2, bits // 3)
+        large_bits = bits - small_bits
+        while True:
+            p = _random_prime(small_bits, rng)
+            q = _random_prime(large_bits, rng)
+            if p != q and (p * q).bit_length() == bits:
+                return RSACase(bits=bits, profile=profile, sample_index=0, n=p * q, p=min(p, q), q=max(p, q))
+
+    raise ValueError(f"Unknown profile '{profile}'. Use: balanced, close_primes, smooth, unbalanced")
 
 
 def generate_suite(
@@ -126,7 +136,7 @@ def generate_suite(
         raise ValueError("samples must be >= 1")
     if not bit_sizes:
         raise ValueError("bit_sizes must not be empty")
-    profiles = ["balanced", "close_primes", "smooth"] if profile == "all" else [profile]
+    profiles = ["balanced", "close_primes", "smooth", "unbalanced"] if profile == "all" else [profile]
     cases: list[RSACase] = []
 
     for prof in profiles:

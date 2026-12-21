@@ -972,7 +972,7 @@ def main() -> None:
     parser.add_argument(
         "--profile",
         default="balanced",
-        choices=["balanced", "close_primes", "smooth", "all"],
+        choices=["balanced", "close_primes", "smooth", "unbalanced", "all"],
         help="RSA key generation profile",
     )
     parser.add_argument("--timeout", type=float, default=15.0, help="Per-case timeout in seconds")
@@ -1076,7 +1076,7 @@ def main() -> None:
         if duplicates:
             parser.error(f"--algorithms has duplicate names: {', '.join(duplicates)}")
     algo_names = [a.name for a in get_algorithms(args.algorithms)]
-    profiles = ["balanced", "close_primes", "smooth"] if args.profile == "all" else [args.profile]
+    profiles = ["balanced", "close_primes", "smooth", "unbalanced"] if args.profile == "all" else [args.profile]
     prep_start = time.perf_counter()
     use_fixtures = args.demo_2048 and args.seed == 42 and 1 <= args.samples <= 3
     if use_fixtures:

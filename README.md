@@ -29,7 +29,7 @@ Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und
 ## 🚀 Benchmark auf GitHub Actions starten
 
 1. Öffne **Actions** → **RSA Factorization Benchmark** → **Run workflow**.
-2. Wähle ein Preset (`quick`, `standard`, `extreme`, `demo-2048`) oder eigene `bits` (z. B. `48,64,72,80,88,96,128,144`), Profil (`balanced`, `close_primes`, `smooth`, `all`) und Timeout.
+2. Wähle ein Preset (`quick`, `standard`, `extreme`, `demo-2048`) oder eigene `bits` (z. B. `48,64,72,80,88,96,128,144`), Profil (`balanced`, `close_primes`, `smooth`, `unbalanced`, `all`) und Timeout.
 3. Auswertung (🏆 Leaderboard, 📊 Tabellen, 📈 Mermaid-Chart & 🔮 RSA-2048-Extrapolation) erscheint direkt in der **GitHub Actions Job Summary**.
 
 ### 2048-Bit-Labortest lokal ausführen
@@ -130,6 +130,7 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--cpu-limit-sec N` setzt im Worker ein CPU-Zeitlimit (`RLIMIT_CPU`, nur POSIX).
 - `--no-isolation` rechnet direkt im Hauptprozess ohne Worker und ohne Timeout (nur zum Debuggen); `--jobs` wird dann ignoriert.
 - `--help` zeigt praktische Beispiele für typische Läufe.
+- `--profile unbalanced` erzeugt Testzahlen mit einem kleinen Faktor (etwa 1/3 der Bits) und einem großen Faktor.
 - Die Native-Bibliothek wird beim Start vorgeladen; `latest.json` weist Ladezeit (`native_load_sec`), Version/Fingerprint (`native_library`) und Algorithmus-Importzeit (`algorithm_import_sec`) getrennt aus.
 
 ### Report-Symbole
