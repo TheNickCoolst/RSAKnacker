@@ -34,6 +34,8 @@ Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und
 2. Wähle ein Preset (`quick`, `standard`, `extreme`, `demo-2048`) oder eigene `bits` (z. B. `48,64,72,80,88,96,128,144`), Profil (`balanced`, `close_primes`, `smooth`, `unbalanced`, `all`) und Timeout.
 3. Auswertung (🏆 Leaderboard, 📊 Tabellen, 📈 Mermaid-Chart & 🔮 RSA-2048-Extrapolation) erscheint direkt in der **GitHub Actions Job Summary**.
 
+Der Test-Job läuft bei Pull Requests und bei Push auf `main` mit Python `3.12` und `3.13`. Beide Jobs nutzen den pip-Cache (`cache: "pip"`) und minimale Rechte (`contents: read`). Der manuell wählbare Input `preset` unterstützt `quick`, `standard`, `extreme` und `demo-2048`; eigene `bits` haben Vorrang.
+
 ### 2048-Bit-Labortest lokal ausführen
 
 ```bash
@@ -165,6 +167,19 @@ Der Guard prüft geänderte Zeilen, explizite Dateien oder alle Dateien. Fehler 
 - `--json` gibt strukturiertes JSON mit `schema_version`, `ok`, `errors`, `warnings` und `findings` aus. Bei Fehlern bleibt der Exit-Code 1.
 
 ### Architekturüberblick
+
+```mermaid
+flowchart LR
+    CLI["benchmarks/runner.py<br/>CLI + Ablauf"] --> Dataset["benchmarks/dataset.py<br/>Testfälle + Cache"]
+    CLI --> Worker["benchmarks/worker.py<br/>isolierter Worker"]
+    Worker --> Algos["algorithms/<br/>Python + C++20"]
+    Algos --> Native["native/fast_factor.cpp<br/>via ctypes"]
+    CLI --> Reporting["benchmarks/reporting.py<br/>Report + CSV"]
+    Reporting --> Status["benchmarks/status.py"]
+    CLI --> Results["results/<br/>latest.json + summary.md"]
+    Compare["benchmarks/compare_runs.py"] --> Results
+    Guard[".github/scripts/slop_guard.py"] --> CI[".github/workflows/"]
+```
 
 - `algorithms/base.py`: Schnittstelle `Factorizer`, `verify_factors` und Kategorie `baseline`/`idea`.
 - `algorithms/__init__.py`: Registry `ALGORITHMS` und Auswahl über `get_algorithms`.
@@ -325,6 +340,8 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `Makefile`: Ziele `install`, `install-dev`, `test`, `format`, `lint`, `typecheck`, `bench`, `guard`, `hooks`.
 - `pyproject.toml`: Regeln für `ruff` und `mypy`.
 - `scripts/install_hooks.sh`: installiert den lokalen Slop-Guard-Pre-Commit-Hook.
+- `.github/ISSUE_TEMPLATE/new-idea.md`: Vorlage für neue Ideen.
+- `.github/pull_request_template.md`: PR-Vorlage mit Test- und Slop-Checkliste.
 - `CHANGELOG.md`: knappe Änderungsübersicht nach PRs.
 - `IDEAS.md`: Liste der Verbesserungsideen.
 
