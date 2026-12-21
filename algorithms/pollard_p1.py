@@ -1,3 +1,19 @@
+"""Pollard's p-1 with multiple bases.
+
+Known failure causes (returns ``None``):
+- Both ``p - 1`` and ``q - 1`` are B-smooth for the same bound. Then
+  ``a^M = 1 (mod n)`` for every base coprime to n and ``gcd(a - 1, n) = n``.
+  The partial check every 64 primes (``idx % 64 == 0``) only separates the
+  factors if one side becomes 1 at one of those checkpoints. Example:
+  ``101 * 103`` fails with all bases because ``p - 1 = 2^2 * 5^2`` and
+  ``q - 1 = 2 * 3 * 17`` are both smooth under the first bound.
+- Neither ``p - 1`` nor ``q - 1`` is smooth under the largest bound
+  ``500000`` (the stage ends with ``gcd = 1``).
+- One factor is smooth only under a smaller bound but the partial GCD
+  already reached ``n`` for every base; the method has no backtracking.
+
+Bounds: ``2000, 20000, 100000, 500000``; bases: ``2, 3, 5, 7, 11``.
+"""
 from __future__ import annotations
 
 import math
@@ -15,6 +31,7 @@ def _small_primes(limit: int) -> list[int]:
 
 
 _BASES = (2, 3, 5, 7, 11)
+_BOUNDS = (2_000, 20_000, 100_000, 500_000)
 
 
 def _p1_stage(n: int, base: int, bound: int, primes: list[int]) -> int | None:
@@ -46,7 +63,7 @@ class PollardPMinusOneFactorizer(Factorizer):
         if n % 2 == 0:
             return 2, n // 2
 
-        for bound in (2_000, 20_000, 100_000, 500_000):
+        for bound in _BOUNDS:
             primes = _small_primes(bound)
             for base in _BASES:
                 common = math.gcd(base, n)

@@ -10,7 +10,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 003 Trial-Division in C++ als Idee ergänzen, nicht als Baseline
 - [x] 004 Native C++-Bibliothek beim Start vorladen und Ladezeit getrennt ausweisen
 - [x] 005 Importzeit aller Algorithmen messen und in latest.json schreiben
-- [ ] 006 Batch-Größe im Rho-Batch-GCD systematisch messen
+- [x] 006 Batch-Größe im Rho-Batch-GCD systematisch messen
 - [x] 007 Fermat um Lehman-Multiplikatoren als neue Idee ergänzen
 - [x] 008 Python-ECM um Stufe 2 erweitern
 - [x] 009 Pollard p-1 mit mehreren Basen laufen lassen
@@ -112,7 +112,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 093 Profil „unbalanced“ vorschlagen
 - [x] 094 Import eigener Testzahlen aus CSV
 - [ ] 095 Fortschritt beim Erzeugen vieler Fälle anzeigen
-- [ ] 096 Generierte Fälle zwischenspeichern
+- [x] 096 Generierte Fälle zwischenspeichern
 - [x] 097 Kleinere Primzahlsiebung vor Miller-Rabin testen
 - [x] 098 Test: Profil „all“ liefert Reihenfolge balanced, close_primes, smooth
 - [x] 099 Test: generate_suite mit verschiedenen Seeds liefert verschiedene Fälle
@@ -129,8 +129,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 107 Test: pollard_rho gibt None für Primzahlen zurück
 - [x] 108 Iterations- und Zeitgrenzen in ecm dokumentieren
 - [x] 109 Speicherbedarf im Python-QS prüfen
-- [ ] 110 Fehlschläge von williams_p1 untersuchen
-- [ ] 111 Fehlschläge von pollard_p1 untersuchen
+- [x] 110 Fehlschläge von williams_p1 untersuchen
+- [x] 111 Fehlschläge von pollard_p1 untersuchen
 - [x] 112 Fehlermeldung der Native-Bibliothek bei fehlendem Compiler ergänzen
 - [x] 113 Version/Fingerprint der Native-Bibliothek ins JSON
 - [x] 114 Test: jeder registrierte Algorithmus hat einen Schlüssel gleich seinem name

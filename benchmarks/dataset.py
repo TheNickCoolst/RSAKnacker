@@ -1,7 +1,11 @@
+"""Deterministic RSA test-case generation with an optional disk cache."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import math
+from pathlib import Path
 import random
 
 
@@ -146,24 +150,107 @@ def generate_semiprime(bits: int, rng: random.Random, profile: str = "balanced")
     raise ValueError(f"Unknown profile '{profile}'. Use: balanced, close_primes, smooth, unbalanced")
 
 
+CACHE_VERSION = 1
+
+
+def _suite_cache_key(bit_sizes: list[int], samples: int, profile: str, seed: int) -> str:
+    """Return a stable cache key for the suite parameters."""
+    payload = {
+        "version": CACHE_VERSION,
+        "bits": sorted(set(bit_sizes)),
+        "samples": samples,
+        "profile": profile,
+        "seed": seed,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def load_cached_suite(cache_dir: Path | str, key: str) -> list[RSACase] | None:
+    """Load cached cases for key or return None if missing or invalid."""
+    path = Path(cache_dir) / f"suite-{key}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("version") != CACHE_VERSION or data.get("key") != key:
+        return None
+    raw_cases = data.get("cases")
+    if not isinstance(raw_cases, list):
+        return None
+    try:
+        cases = [
+            RSACase(
+                bits=int(row["bits"]),
+                profile=str(row["profile"]),
+                sample_index=int(row["sample_index"]),
+                n=int(row["n"]),
+                p=int(row["p"]),
+                q=int(row["q"]),
+            )
+            for row in raw_cases
+        ]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if any(case.p * case.q != case.n for case in cases):
+        return None
+    return cases
+
+
+def save_cached_suite(cache_dir: Path | str, key: str, cases: list[RSACase]) -> Path:
+    """Write cases atomically to cache_dir and return the cache file path."""
+    directory = Path(cache_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"suite-{key}.json"
+    payload = {
+        "version": CACHE_VERSION,
+        "key": key,
+        "cases": [
+            {
+                "bits": case.bits,
+                "profile": case.profile,
+                "sample_index": case.sample_index,
+                "n": case.n,
+                "p": case.p,
+                "q": case.q,
+            }
+            for case in cases
+        ],
+    }
+    temp = directory / f"suite-{key}.tmp"
+    temp.write_text(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+    temp.replace(path)
+    return path
+
+
 def generate_suite(
     bit_sizes: list[int],
     samples: int = 3,
     profile: str = "balanced",
     seed: int = 42,
+    cache_dir: Path | str | None = None,
 ) -> list[RSACase]:
     """Generate a deterministic suite of RSA test cases.
 
     Each (profile, bit size) pair uses the RNG seed f"{seed}:{profile}:{bits}",
     so a fixed seed, profile and bit size always reproduce the same cases.
+    With ``cache_dir``, the suite is cached as JSON keyed by the sorted bit
+    sizes, samples, profile, seed and cache version. A missing, corrupt or
+    mismatched cache file is ignored and regenerated.
     """
     if samples < 1:
         raise ValueError("samples must be >= 1")
     if not bit_sizes:
         raise ValueError("bit_sizes must not be empty")
     profiles = ["balanced", "close_primes", "smooth", "unbalanced"] if profile == "all" else [profile]
-    cases: list[RSACase] = []
+    cache_key = None
+    if cache_dir is not None:
+        cache_key = _suite_cache_key(bit_sizes, samples, profile, seed)
+        cached = load_cached_suite(cache_dir, cache_key)
+        if cached is not None:
+            return cached
 
+    cases: list[RSACase] = []
     for prof in profiles:
         for bits in bit_sizes:
             rng = random.Random(f"{seed}:{prof}:{bits}")
@@ -179,4 +266,6 @@ def generate_suite(
                         q=base_case.q,
                     )
                 )
+    if cache_dir is not None and cache_key is not None:
+        save_cached_suite(cache_dir, cache_key, cases)
     return cases
