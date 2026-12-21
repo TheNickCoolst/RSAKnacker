@@ -1,3 +1,21 @@
+"""Williams' p+1 using multiple Lucas seeds.
+
+Known failure causes (returns ``None``):
+- Both factors' Lucas ranks divide the same smooth exponent ``M``. A seed
+  chooses the rank per prime factor through the Legendre symbol of
+  ``D = seed^2 - 4``: a non-residue uses ``p + 1``, a residue uses
+  ``p - 1``. If both ranks are smooth under the current bound, then
+  ``V_M = 2 (mod n)`` and ``gcd(V_M - 2, n) = n``. The partial check every
+  32 primes (``idx % 32 == 0``) only separates them at those checkpoints.
+  Example: ``101 * 103`` fails with every seed because both ``p + 1 = 102``
+  and ``q + 1 = 104`` are smooth, and the residue seeds fall back to smooth
+  ``p - 1`` / ``q - 1`` as well.
+- Neither the relevant ``p + 1`` nor ``p - 1`` is smooth under the largest
+  bound ``60000``.
+- Only 6 fixed seeds are tried; no backtracking happens when ``gcd == n``.
+
+Bounds: ``2000, 15000, 60000``; seeds: ``3, 5, 7, 11, 13, 17``.
+"""
 from __future__ import annotations
 
 import math
@@ -29,6 +47,7 @@ def _lucas_v(k: int, p_val: int, n: int) -> int:
 
 
 _SEED_VALUES = (3, 5, 7, 11, 13, 17)
+_BOUNDS = (2_000, 15_000, 60_000)
 
 
 def _williams_stage(n: int, seed: int, bound: int, primes: list[int]) -> int | None:
@@ -59,7 +78,7 @@ class WilliamsPPlusOneFactorizer(Factorizer):
         if n % 2 == 0:
             return 2, n // 2
 
-        for bound in (2_000, 15_000, 60_000):
+        for bound in _BOUNDS:
             primes = _small_primes(bound)
             for seed in _SEED_VALUES:
                 common = math.gcd(seed, n)

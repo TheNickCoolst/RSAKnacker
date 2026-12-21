@@ -1000,6 +1000,10 @@ def main() -> None:
         help="Read test numbers from a CSV file (first column or an 'n' header column).",
     )
     parser.add_argument(
+        "--dataset-cache", default=None, metavar="DIR",
+        help="Cache generated test suites as JSON in DIR and reuse them for equal parameters.",
+    )
+    parser.add_argument(
         "--warmup", action="store_true",
         help="Run one untimed warmup case per algorithm before the measured cases.",
     )
@@ -1161,7 +1165,10 @@ def main() -> None:
         if len(cases) != args.samples or any(c.n.bit_length() != 2048 for c in cases):
             raise ValueError("Invalid 2048-bit demo inputs")
     else:
-        cases = generate_suite(bit_sizes=bit_sizes, samples=args.samples, profile=args.profile, seed=args.seed)
+        cases = generate_suite(
+            bit_sizes=bit_sizes, samples=args.samples, profile=args.profile, seed=args.seed,
+            cache_dir=args.dataset_cache,
+        )
     prep_seconds = time.perf_counter() - prep_start
 
     if args.dry_run:
@@ -1337,6 +1344,7 @@ def _write_results(
         "preparation_sec": prep_seconds,
         "config": {
             "input_source": "fixtures" if use_fixtures else ("csv" if args.input_csv else "generated"),
+            "dataset_cache": args.dataset_cache,
             "bits": bit_sizes,
             "algorithms": algo_names,
             "preset": args.preset,

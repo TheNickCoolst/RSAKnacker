@@ -137,6 +137,8 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--input-csv PFAD` liest eigene Testzahlen aus einer CSV-Datei: erste Spalte oder eine Kopfzeile mit Spalte `n`. Jede Zeile braucht eine ganze Zahl `n >= 4`; leere Dateien, ungültige Werte und Duplikate brechen mit Exit-Code 2 ab. Das Profil heißt dann `csv`.
 - Die Native-Bibliothek wird beim Start vorgeladen; `latest.json` weist Ladezeit (`native_load_sec`), Version/Fingerprint (`native_library`) und Algorithmus-Importzeit (`algorithm_import_sec`) getrennt aus.
 - Der Python-QS vergrößert sein Siebintervall bis 65536 und dokumentiert Grenzen sowie Messwerte (`last_stats`) in `algorithms/quadratic_sieve.py`.
+- `--dataset-cache DIR` speichert erzeugte Testserien als JSON in `DIR` und nutzt sie bei gleichen Parametern wieder.
+- `pollard_rho` nutzt standardmäßig eine Batch-Größe von 128; `PollardRhoFactorizer(batch_size=...)` erlaubt andere Werte. Messwerte und Fehlschlag-Ursachen von `pollard_p1`/`williams_p1` stehen in den Modul-Docstrings.
 
 ### Report-Symbole
 

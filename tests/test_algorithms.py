@@ -1248,6 +1248,118 @@ def test_williams_p1_tries_multiple_seeds() -> None:
     assert res is not None and verify_factors(n, res)
 
 
+def test_pollard_rho_batch_size_configurable_across_sizes() -> None:
+    import algorithms.pollard_rho as rho_mod
+
+    assert rho_mod.DEFAULT_BATCH_SIZE == 128
+    assert ALGORITHMS["pollard_rho"].batch_size == rho_mod.DEFAULT_BATCH_SIZE
+    for bad in (0, -1, 1.5, True):
+        with pytest.raises(ValueError):
+            rho_mod.PollardRhoFactorizer(batch_size=bad)  # type: ignore[arg-type]
+    rng = random.Random(6006)
+    case = generate_semiprime(bits=36, rng=rng, profile="balanced")
+    for batch_size in (1, 16, 64, 128, 256, 512):
+        result = rho_mod.PollardRhoFactorizer(batch_size=batch_size).factor(case.n)
+        assert result is not None and verify_factors(case.n, result)
+    doc = rho_mod.__doc__ or ""
+    assert "DEFAULT_BATCH_SIZE = 128" in doc and "batch size" in doc.lower()
+
+
+def test_williams_p1_failure_causes_documented_and_covered() -> None:
+    import algorithms.williams_p_plus_1 as wpp_mod
+
+    doc = wpp_mod.__doc__ or ""
+    assert "gcd" in doc and "n" in doc
+    assert "60000" in doc and "smooth" in doc
+    n = 101 * 103
+    # Both factors have smooth p+1 (and a smooth fallback p-1): all seeds hit gcd == n.
+    assert ALGORITHMS["williams_p1"].factor(n) is None
+    primes = wpp_mod._small_primes(2_000)
+    assert all(wpp_mod._williams_stage(n, seed, 2_000, primes) is None for seed in wpp_mod._SEED_VALUES)
+    # Bound too small to reach the needed prime powers: no seed succeeds.
+    small_primes = wpp_mod._small_primes(2)
+    assert all(wpp_mod._williams_stage(n, seed, 2, small_primes) is None for seed in wpp_mod._SEED_VALUES)
+    assert wpp_mod._BOUNDS == (2_000, 15_000, 60_000)
+
+
+def test_pollard_p1_failure_causes_documented_and_covered() -> None:
+    import algorithms.pollard_p1 as p1_mod
+
+    doc = p1_mod.__doc__ or ""
+    assert "gcd" in doc and "smooth" in doc
+    assert "500000" in doc and "n" in doc
+    n = 101 * 103
+    # p - 1 = 2^2 * 5^2 and q - 1 = 2 * 3 * 17 are both smooth under the first
+    # bound, so every base ends with gcd == n and the method returns None.
+    assert ALGORITHMS["pollard_p1"].factor(n) is None
+    primes = p1_mod._small_primes(2_000)
+    assert all(p1_mod._p1_stage(n, base, 2_000, primes) is None for base in p1_mod._BASES)
+    small_primes = p1_mod._small_primes(2)
+    assert p1_mod._p1_stage(n, 2, 2, small_primes) is None
+    assert p1_mod._BOUNDS == (2_000, 20_000, 100_000, 500_000)
+
+
+def test_generate_suite_cache_roundtrip_and_keys(tmp_path: Path) -> None:
+    import benchmarks.dataset as dataset_mod
+
+    cache_dir = tmp_path / "cache"
+    first = generate_suite([32, 40], samples=2, profile="balanced", seed=7, cache_dir=cache_dir)
+    files = sorted(cache_dir.glob("suite-*.json"))
+    assert len(files) == 1
+    payload = json.loads(files[0].read_text(encoding="utf-8"))
+    assert payload["version"] == dataset_mod.CACHE_VERSION
+    assert len(payload["cases"]) == 4
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("cache hit must not regenerate cases")
+
+    original = dataset_mod.generate_semiprime
+    dataset_mod.generate_semiprime = fail_generate
+    try:
+        second = generate_suite([40, 32], samples=2, profile="balanced", seed=7, cache_dir=cache_dir)
+        assert second == first
+        # A different seed uses a different key and generates new cases.
+        dataset_mod.generate_semiprime = original
+        other = generate_suite([32, 40], samples=2, profile="balanced", seed=8, cache_dir=cache_dir)
+        assert other != first
+        assert len(list(cache_dir.glob("suite-*.json"))) == 2
+        # A corrupt cache file is ignored and replaced.
+        files[0].write_text("{broken", encoding="utf-8")
+        regenerated = generate_suite([32, 40], samples=2, profile="balanced", seed=7, cache_dir=cache_dir)
+        assert regenerated == first
+        assert json.loads(files[0].read_text(encoding="utf-8"))["key"] == payload["key"]
+    finally:
+        dataset_mod.generate_semiprime = original
+
+
+def test_cli_dataset_cache_reuses_generated_suite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    import benchmarks.dataset as dataset_mod
+
+    cache_dir = tmp_path / "suite-cache"
+    base = [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--quiet", "--dataset-cache", str(cache_dir),
+    ]
+    monkeypatch.setattr(sys, "argv", [*base, "--output-dir", str(tmp_path / "first")])
+    main()
+    assert len(list(cache_dir.glob("suite-*.json"))) == 1
+    first_data = json.loads((tmp_path / "first" / "latest.json").read_text())
+    assert first_data["config"]["dataset_cache"] == str(cache_dir)
+
+    def fail_generate(*args, **kwargs):
+        raise AssertionError("second CLI run must reuse the cached suite")
+
+    monkeypatch.setattr(dataset_mod, "generate_semiprime", fail_generate)
+    monkeypatch.setattr(sys, "argv", [*base, "--output-dir", str(tmp_path / "second")])
+    main()
+    second_data = json.loads((tmp_path / "second" / "latest.json").read_text())
+    assert second_data["results"][0]["n"] == first_data["results"][0]["n"]
+    assert second_data["results"][0]["status"] == "ok"
+
+
 def test_cli_accepts_unbalanced_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
