@@ -14,6 +14,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+PROFILES: dict[str, str] = {
+    "balanced": "Two primes of about the same size.",
+    "close_primes": "Two primes with a small gap (Fermat-friendly).",
+    "smooth": "p - 1 is a product of small primes (p-1-friendly).",
+    "unbalanced": "One small prime (about 1/3 of the bits) and one large prime.",
+}
+
+
 def _sieve_primes(limit: int) -> tuple[int, ...]:
     """Return all primes up to limit using a bytearray sieve."""
     if limit < 2:
@@ -156,7 +164,7 @@ def generate_semiprime(bits: int, rng: random.Random, profile: str = "balanced")
             if p != q and (p * q).bit_length() == bits:
                 return RSACase(bits=bits, profile=profile, sample_index=0, n=p * q, p=min(p, q), q=max(p, q))
 
-    raise ValueError(f"Unknown profile '{profile}'. Use: balanced, close_primes, smooth, unbalanced")
+    raise ValueError(f"Unknown profile '{profile}'. Use: {', '.join(PROFILES)}")
 
 
 CACHE_VERSION = 1

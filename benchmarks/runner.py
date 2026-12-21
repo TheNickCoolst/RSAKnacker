@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 from algorithms import ALGORITHMS, IMPORT_TIME_SEC, get_algorithms
 from algorithms.cpp_factorizers import native_status, preload_native_library
-from benchmarks.dataset import BenchmarkCase, generate_suite
+from benchmarks.dataset import PROFILES, BenchmarkCase, generate_suite
 from benchmarks.log import configure_logging, get_logger
 from benchmarks.reporting import _COLOR_CODES as _COLOR_CODES
 from benchmarks.reporting import _REPORT_STRINGS as _REPORT_STRINGS
@@ -44,6 +44,7 @@ from benchmarks.reporting import (
     _report_text,
     _report_writer,
     _runtime_statistics,
+    _status_counts,
     build_csv,
     build_markdown_report,
 )
@@ -90,6 +91,10 @@ examples:
   python3 -m benchmarks.runner --compare results/latest.json
   python3 -m benchmarks.runner --leaderboard-sort max_bits --memory-limit-mb 512
   python3 -m benchmarks.runner --bits "32,40" --algorithms fermat --verbose
+  python3 -m benchmarks.runner --list-profiles
+  python3 -m benchmarks.runner --list-presets
+  python3 -m benchmarks.runner --preset quick --timeout 5 --fail-fast --json-only
+  python3 -m benchmarks.runner --bits "32,40" --leaderboard-top 5 --max-failed-rows 5
   echo '{"n": 10403, "algorithms": ["fermat"], "timeout": 5}' | python3 -m benchmarks.runner --worker
 """
 
@@ -524,8 +529,30 @@ def main() -> None:
     parser.add_argument(
         "--lang",
         choices=["de", "en"],
-        default="de",
-        help="Language of the Markdown report: de (default) or en.",
+        default=None,
+        help="Language of the Markdown report: de or en (default: RSAKNACKER_LANG or de).",
+    )
+    parser.add_argument(
+        "--fail-fast",
+        action="store_true",
+        help="Stop the series after the first timeout (serial runs).",
+    )
+    parser.add_argument(
+        "--json-only",
+        action="store_true",
+        help="Write only latest.json (and CSV when requested) without a Markdown report.",
+    )
+    parser.add_argument(
+        "--max-failed-rows",
+        type=int,
+        default=20,
+        help="Maximum failed-case rows in the Markdown report (default: 20).",
+    )
+    parser.add_argument(
+        "--leaderboard-top",
+        type=int,
+        default=None,
+        help="Show only the top N entries in the Markdown leaderboard.",
     )
     parser.add_argument(
         "--color",
@@ -618,6 +645,16 @@ def main() -> None:
         action="store_true",
         help="List all registered algorithms with category and description, then exit.",
     )
+    parser.add_argument(
+        "--list-profiles",
+        action="store_true",
+        help="List all key-generation profiles with description, then exit.",
+    )
+    parser.add_argument(
+        "--list-presets",
+        action="store_true",
+        help="List all bit-size presets with their bit sizes, then exit.",
+    )
     args = parser.parse_args()
     configure_logging(quiet=args.quiet or args.worker, verbose=args.verbose and not args.worker)
     logger = get_logger()
@@ -626,6 +663,17 @@ def main() -> None:
         for algo in get_algorithms("all"):
             logger.info("%-22s %-8s %s", algo.name, algo.category, algo.description)
         return
+    if args.list_profiles:
+        for profile, description in PROFILES.items():
+            logger.info("%-14s %s", profile, description)
+        return
+    if args.list_presets:
+        for preset_name in sorted(PRESETS):
+            logger.info("%-10s %s", preset_name, ",".join(str(size) for size in PRESETS[preset_name]))
+        return
+    if args.lang is None:
+        env_lang = os.environ.get("RSAKNACKER_LANG", "").strip().lower()
+        args.lang = env_lang if env_lang in ("de", "en") else "de"
     _WORKER_RESTARTS = 0
     for key in _WORKER_RESTART_REASONS:
         _WORKER_RESTART_REASONS[key] = 0
@@ -644,6 +692,15 @@ def main() -> None:
         parser.error("--memory-limit-mb must be positive")
     if args.cpu_limit_sec is not None and args.cpu_limit_sec <= 0:
         parser.error("--cpu-limit-sec must be positive")
+    if args.max_failed_rows < 1:
+        parser.error("--max-failed-rows must be positive")
+    if args.leaderboard_top is not None and args.leaderboard_top < 1:
+        parser.error("--leaderboard-top must be positive")
+    args.output_dir = os.path.expanduser(args.output_dir)
+    if Path(args.output_dir).is_file():
+        parser.error(f"--output-dir must be a directory, not a file: {args.output_dir}")
+    if args.no_isolation and args.jobs > 1:
+        logger.warning("--jobs is ignored with --no-isolation; running in the main process.")
     _WORKER_MEMORY_LIMIT_MB = args.memory_limit_mb
     _WORKER_CPU_LIMIT_SEC = args.cpu_limit_sec
     _NO_ISOLATION = args.no_isolation
@@ -651,8 +708,8 @@ def main() -> None:
     preload_native_library()
     logger.debug("Native library: %s", native_status())
     if args.worker:
-        if args.demo_2048 or args.interactive or args.repeat != 1:
-            parser.error("--worker cannot be combined with --demo-2048, --repeat or --interactive")
+        if args.demo_2048 or args.interactive or args.repeat != 1 or args.dry_run:
+            parser.error("--worker cannot be combined with --demo-2048, --repeat, --interactive or --dry-run")
         try:
             _run_worker_server(sys.stdin, sys.stdout, args.timeout)
         except KeyboardInterrupt:
@@ -666,8 +723,11 @@ def main() -> None:
         parser.error("--interactive requires --demo-2048")
     compare_payload: dict | None = None
     if args.compare:
+        compare_path = Path(args.compare)
+        if compare_path.is_dir():
+            compare_path = compare_path / "latest.json"
         try:
-            compare_payload = json.loads(Path(args.compare).read_text(encoding="utf-8"))
+            compare_payload = json.loads(compare_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             parser.error(f"--compare could not read JSON: {exc}")
         if not isinstance(compare_payload, dict) or not isinstance(compare_payload.get("results"), list):
@@ -778,7 +838,7 @@ def main() -> None:
             )
             if not wrote_step_summary:
                 step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
-                if step_summary:
+                if step_summary and md_report:
                     with open(step_summary, "a", encoding="utf-8") as fh:
                         fh.write(md_report + "\n")
                 wrote_step_summary = True
@@ -862,6 +922,8 @@ def _run_cases(
                             )
                         results.append(res)
                         algo_bit_results.append(res)
+                        if args.fail_fast and res.status == STATUS_TIMEOUT:
+                            return results
 
                 if algo_bit_results and all(r.status == STATUS_TIMEOUT for r in algo_bit_results):
                     timed_out_bit[(algo.name, prof)] = bits
@@ -975,6 +1037,10 @@ def _write_results(
             "repeat": args.repeat,
             "seed": args.seed,
             "warmup": args.warmup,
+            "fail_fast": args.fail_fast,
+            "json_only": args.json_only,
+            "max_failed_rows": args.max_failed_rows,
+            "leaderboard_top": args.leaderboard_top,
             "leaderboard_sort": args.leaderboard_sort,
             "lang": args.lang,
             "color": args.color,
@@ -1000,6 +1066,7 @@ def _write_results(
             "native_library": native_status(),
             **_cpu_info(),
         },
+        "status_counts": _status_counts(results),
         "results": [vars(r) for r in results],
         "statistics": _runtime_statistics(results),
     }
@@ -1014,6 +1081,9 @@ def _write_results(
     write_report("latest.json", encoded)
     if args.csv:
         write_report("results.csv", build_csv(results).encode("utf-8"))
+    if args.json_only:
+        get_logger().debug("Wrote latest.json to %s without a Markdown report", args.output_dir)
+        return ""
 
     md_report = build_markdown_report(
         results=results,
@@ -1028,6 +1098,8 @@ def _write_results(
         leaderboard_sort=args.leaderboard_sort,
         comparison=comparison,
         lang=args.lang,
+        max_failed_rows=args.max_failed_rows,
+        leaderboard_limit=args.leaderboard_top,
     )
     if args.demo_2048:
         report_text = _report_text(args.lang)

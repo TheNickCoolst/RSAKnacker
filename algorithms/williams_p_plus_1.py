@@ -47,8 +47,11 @@ def _lucas_v(k: int, p_val: int, n: int) -> int:
     return v0
 
 
-_SEED_VALUES = (3, 5, 7, 11, 13, 17)
-_BOUNDS = (2_000, 15_000, 60_000)
+SEED_VALUES = (3, 5, 7, 11, 13, 17)
+BOUNDS = (2_000, 15_000, 60_000)
+# Backwards-compatible private aliases.
+_SEED_VALUES = SEED_VALUES
+_BOUNDS = BOUNDS
 
 
 def _williams_stage(n: int, seed: int, bound: int, primes: list[int]) -> int | None:

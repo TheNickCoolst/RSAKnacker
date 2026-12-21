@@ -53,7 +53,7 @@ def test_syntax_error_does_not_crash_guard() -> None:
 
 def test_existing_repo_has_no_long_function_findings() -> None:
     for path in ROOT.rglob("*.py"):
-        if any(part in {".git", "__pycache__", ".pytest_cache"} for part in path.parts):
+        if any(part in {".git", "__pycache__", ".pytest_cache", ".venv"} for part in path.parts):
             continue
         rel = path.relative_to(ROOT).as_posix()
         text = path.read_text(encoding="utf-8")

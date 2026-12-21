@@ -16,6 +16,8 @@ import random
 from algorithms.base import Factorizer
 from benchmarks.dataset import is_probable_prime
 
+STAGE2_FACTOR = 10
+
 
 def _small_primes(limit: int) -> list[int]:
     sieve = bytearray(b"\x01") * (limit + 1)
@@ -99,7 +101,7 @@ class ECMFactorizer(Factorizer):
 
         bits = n.bit_length()
         b1 = 500 if bits <= 40 else (2_500 if bits <= 56 else 10_000)
-        b2 = b1 * 10
+        b2 = b1 * STAGE2_FACTOR
         primes = _small_primes(b1)
         prime_powers: list[int] = []
         for p in primes:

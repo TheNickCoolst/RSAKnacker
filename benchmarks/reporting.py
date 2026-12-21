@@ -97,6 +97,14 @@ def _count_status(results: list[CaseResult], status: str, algorithm: str | None 
     )
 
 
+def _status_counts(results: list[CaseResult]) -> dict[str, int]:
+    """Count results per status, including a zero entry for every known status."""
+    counts = dict.fromkeys(STATUSES, 0)
+    for result in results:
+        counts[result.status] = counts.get(result.status, 0) + 1
+    return counts
+
+
 def _count_failed(results: list[CaseResult], algorithm: str | None = None) -> int:
     return sum(
         1
@@ -254,6 +262,11 @@ _REPORT_STRINGS: dict[str, tuple[str, str]] = {
         "Einmalige Vorbereitung ({source}) dauerte {duration}. Die Tabelle zeigt die reine Faktorisierungszeit.",
         "One-time preparation ({source}) took {duration}. The table shows only the factorization time.",
     ),
+    "generated": ("Erzeugt: {timestamp}", "Generated: {timestamp}"),
+    "more_failed": (
+        "*… und {count} weitere fehlgeschlagene Fälle.*",
+        "*… and {count} more failed cases.*",
+    ),
 }
 
 
@@ -277,17 +290,22 @@ def build_markdown_report(
     leaderboard_sort: str = "wins",
     comparison: list[dict] | None = None,
     lang: str = "de",
+    generated_at: datetime | None = None,
+    max_failed_rows: int | None = 20,
+    leaderboard_limit: int | None = None,
 ) -> str:
     """Build the Markdown summary with status counts, leaderboard, tables and curve."""
     text = _report_text(lang)
-    status_counts = dict.fromkeys(STATUSES, 0)
-    for result in results:
-        status_counts[result.status] = status_counts.get(result.status, 0) + 1
+    status_counts = _status_counts(results)
+    generated = generated_at or datetime.now(UTC)
+    if generated.tzinfo is None:
+        generated = generated.replace(tzinfo=UTC)
+    stamp = generated.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     lines: list[str] = [
         "# 🔐 RSAKnacker — Benchmark & Research Report",
         "",
-        f"- **Timestamp (UTC):** {datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        f"- **Timestamp (UTC):** {stamp}",
         f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine() or 'unknown'}` | **{os.cpu_count() or 1} CPU Cores**",
         f"- **Config:** {f'Preset=`{preset}` | ' if preset else ''}"
         f"{f'Parallel=`{jobs} workers` (timings may be distorted) | ' if parallel else ''}"
@@ -313,16 +331,20 @@ def build_markdown_report(
 
     failed_cases = [r for r in results if r.status in FAILED_STATUSES]
     if failed_cases:
+        shown_failed = failed_cases if max_failed_rows is None else failed_cases[:max_failed_rows]
         lines.append(text["failed_cases"])
         lines.append("")
         lines.append(f"| Algorithm | {text['profile']} | Bits | Sample | N | Status | Error |")
         lines.append("|---|---|---|---|---|---|---|")
-        for r in failed_cases:
+        for r in shown_failed:
             err = _shorten_error(r.error or "").replace("|", "\\|").replace("\n", " ")
             lines.append(
                 f"| `{r.algorithm}` | `{r.profile}` | {r.bits}-bit | #{r.sample_index} "
                 f"| `{_shorten_n(r.n)}` | `{r.status}` | {err} |"
             )
+        if len(shown_failed) < len(failed_cases):
+            lines.append("")
+            lines.append(text["more_failed"].format(count=len(failed_cases) - len(shown_failed)))
         lines.append("")
 
     lines.append(text["leaderboard"])
@@ -361,6 +383,8 @@ def build_markdown_report(
         algo_stats.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
     else:
         algo_stats.sort(key=lambda item: (item[1], item[2], item[0]), reverse=True)
+    if leaderboard_limit is not None:
+        algo_stats = algo_stats[:leaderboard_limit]
     for rank, (max_bits, wins, speedup, algo, cat, timeouts_count) in enumerate(algo_stats, start=1):
         badge = "🧪 IDEA" if cat == "idea" else "📏 BASE"
         sp_str = f"**{speedup:.{TABLE_DECIMALS}f}×**" if speedup > 0 else "—"
@@ -500,6 +524,7 @@ def build_markdown_report(
         )
 
     if len(primary_points) < 2:
+        lines.extend(["", text["generated"].format(timestamp=stamp)])
         return "\n".join(lines).rstrip() + "\n"
 
     lines.append(text["scaling"].format(profile=primary_prof))
@@ -524,7 +549,7 @@ def build_markdown_report(
         ests = [_format_table_estimate(slope * target + intercept) for target in (128, 256, 512, 1024, 2048)]
         lines.append(f"| `{algo}` | **{growth_8:.{TABLE_DECIMALS}f}×** | " + " | ".join(ests) + " |")
 
-    lines.append("")
+    lines.extend(["", text["generated"].format(timestamp=stamp)])
     return "\n".join(lines).rstrip() + "\n"
 
 

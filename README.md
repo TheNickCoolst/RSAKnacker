@@ -395,4 +395,38 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `README.en.md`: englische Fassung der README.
 - `IDEAS.md`: Liste der Verbesserungsideen.
 
+### Neue CLI-Optionen (Runde 2)
+
+- `--list-profiles` zeigt alle Profile mit Beschreibung und beendet vor der Messung.
+- `--list-presets` zeigt alle Presets (`quick`, `standard`, `extreme`) mit Bitlängen und beendet vor der Messung.
+- `--fail-fast` bricht die Serie nach dem ersten Timeout ab (serielle Läufe).
+- `--output-dir` akzeptiert `~` und lehnt einen Pfad ab, der keine Datei sein darf: Zeigt er auf eine Datei, endet der Runner mit Exit-Code 2.
+- `--compare` akzeptiert auch einen Ordner; dann liest der Runner `latest.json` in diesem Ordner.
+- `--json-only` schreibt nur `latest.json` (und mit `--csv` die CSV), aber keinen Markdown-Report.
+- `--max-failed-rows N` begrenzt die Zeilen der Fehler-Tabelle (Standard: 20); weitere Fälle fasst eine Hinweiszeile zusammen.
+- `--leaderboard-top N` zeigt nur die ersten N Leaderboard-Zeilen. `--max-failed-rows` und `--leaderboard-top` müssen mindestens 1 sein.
+- `--jobs > 1` zusammen mit `--no-isolation` gibt eine Warnung aus und rechnet im Hauptprozess.
+- `--worker` lässt sich nicht mit `--dry-run`, `--demo-2048`, `--repeat` oder `--interactive` kombinieren. Eine ungültige Anfrage beantwortet der Worker-Server mit `ok: false`, der Anfrage-`id` und einem `error`-Text.
+- `RSAKNACKER_LANG=de|en` setzt die Standard-Report-Sprache, wenn `--lang` fehlt; andere Werte fallen auf `de` zurück.
+- `latest.json` enthält jetzt `status_counts` mit allen vier Status. Die Report-Fußzeile zeigt `Erzeugt: ...` in UTC; der Report-Parameter `generated_at` macht den Report deterministisch.
+
+| Profil | Beschreibung |
+|---|---|
+| `balanced` | Zwei ungefähr gleich große Primzahlen. |
+| `close_primes` | Zwei Primzahlen mit kleinem Abstand (gut für Fermat). |
+| `smooth` | `p - 1` ist ein Produkt kleiner Primzahlen (gut für p-1). |
+| `unbalanced` | Ein kleiner Primfaktor (etwa 1/3 der Bits) und ein großer. |
+
+### Umgebungsvariablen
+
+- `NO_COLOR`: schaltet die Farbausgabe bei `--color auto` ab.
+- `RSAKNACKER_LANG`: `de` oder `en` als Standard für `--lang`.
+- `GITHUB_STEP_SUMMARY`: Datei für die Job-Summary; der Runner hängt den Markdown-Report einmal pro Lauf an.
+
+### Fehlerbehebung Runde 2
+
+- **`--output-dir` ist eine Datei**: `--output-dir` muss ein Ordner sein („not a file“). Zeigt der Pfad auf eine Datei, endet der Runner mit Exit-Code 2. `~` im Pfad wird expandiert.
+- **`--compare` mit Ordner**: Ein Ordner wird als `latest.json` im Ordner gelesen. Fehlt die Datei, endet der Runner mit Exit-Code 2.
+- **`--json-only` ohne Report**: Mit `--json-only` entsteht kein `summary.md`. Der Runner schreibt nur `latest.json` und mit `--csv` zusätzlich `results.csv`.
+
 Die Liste offener Verbesserungen steht in [IDEAS.md](IDEAS.md).
