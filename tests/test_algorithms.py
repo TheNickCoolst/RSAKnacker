@@ -603,6 +603,12 @@ def test_ecm_stage2_finds_factor_and_documents_limits(
     doc = ecm_mod.__doc__ or ""
     assert "Stage 2" in doc and "64" in doc and "B1" in doc and "B2" in doc
 
+    assert ecm_mod._ecm_stage2(n, 7, 1, 1, []) is None
+    monkeypatch.setattr(ecm_mod, "_montgomery_ladder", lambda k, x, z, a24, n: (0, 0))
+    assert ecm_mod._ecm_stage2(n, 7, 1, 1, [17, 19]) is None
+    monkeypatch.setattr(ecm_mod, "_montgomery_ladder", lambda k, x, z, a24, n: (0, n))
+    assert ecm_mod._ecm_stage2(n, 7, 1, 1, [17]) is None
+
     calls = []
     monkeypatch.setattr(ecm_mod, "_montgomery_ladder", lambda k, x, z, a24, n: (x, z))
 
@@ -1401,6 +1407,25 @@ def test_verify_factors_targeted_mutants_are_killed() -> None:
         assert mutant(n, result) is True, f"mutant {name} was not killed"
 
 
+def test_trial_division_first_candidate_and_full_wheel_block() -> None:
+    from benchmarks.dataset import _next_prime
+
+    algo = ALGORITHMS["trial_division"]
+    assert algo.factor(19 * 101) == (19, 101)
+    p = _next_prime(510_530)
+    q = _next_prime(p + 2)
+    n = p * q
+    res = algo.factor(n)
+    assert res is not None and verify_factors(n, res)
+
+
+def test_hybrid_idea_covers_square_pm1_and_rho_branches() -> None:
+    algo = ALGORITHMS["idea_hybrid_v1"]
+    for n in (101 * 101, 101 * 10007, 503 * 10007):
+        res = algo.factor(n)
+        assert res is not None and verify_factors(n, res)
+
+
 def test_fermat_and_rho_on_edges() -> None:
     fermat = ALGORITHMS["fermat"]
     assert fermat.factor(49) == (7, 7) and fermat.factor(121) == (11, 11)
@@ -1517,6 +1542,38 @@ def test_pollard_p1_failure_causes_documented_and_covered() -> None:
     small_primes = p1_mod._small_primes(2)
     assert p1_mod._p1_stage(n, 2, 2, small_primes) is None
     assert p1_mod._BOUNDS == (2_000, 20_000, 100_000, 500_000)
+
+
+def test_load_cached_suite_rejects_invalid_payloads(tmp_path: Path) -> None:
+    import benchmarks.dataset as dataset_mod
+
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    key = "abc123"
+    path = cache_dir / f"suite-{key}.json"
+    assert dataset_mod.load_cached_suite(cache_dir, "missing") is None
+
+    def write(payload: object) -> None:
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    write({"version": dataset_mod.CACHE_VERSION, "key": key, "cases": "nope"})
+    assert dataset_mod.load_cached_suite(cache_dir, key) is None
+    write({
+        "version": dataset_mod.CACHE_VERSION, "key": key,
+        "cases": [{"bits": 16, "profile": "balanced", "sample_index": 1, "n": 15, "p": 3}],
+    })
+    assert dataset_mod.load_cached_suite(cache_dir, key) is None
+    write({
+        "version": dataset_mod.CACHE_VERSION, "key": key,
+        "cases": [{"bits": 16, "profile": "balanced", "sample_index": 1, "n": 16, "p": 3, "q": 5}],
+    })
+    assert dataset_mod.load_cached_suite(cache_dir, key) is None
+    write({"version": dataset_mod.CACHE_VERSION + 1, "key": key, "cases": []})
+    assert dataset_mod.load_cached_suite(cache_dir, key) is None
+    assert dataset_mod.load_cached_suite(cache_dir, key) is None
+    assert dataset_mod.is_probable_prime(1009) is True
+    with pytest.raises(ValueError):
+        dataset_mod._random_prime(1, random.Random(1))
 
 
 def test_generate_suite_cache_roundtrip_and_keys(tmp_path: Path) -> None:

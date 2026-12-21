@@ -155,8 +155,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 130 Test: Worker-Neustart hinterlässt keinen Kindprozess
 - [x] 131 Test: --list-algorithms beendet vor der Messung
 - [x] 132 Test: Abdeckung der Registry gegen unbekannte Namen
-- [ ] 133 Test-Abdeckung mit coverage messen
-- [ ] 134 Testdauer mit pytest --durations prüfen
+- [x] 133 Test-Abdeckung mit coverage messen
+- [x] 134 Testdauer mit pytest --durations prüfen
 - [x] 135 Konftest für gemeinsame Fixtures
 - [ ] 136 Tests auf Windows ausführen
 - [ ] 137 Tests unter Python 3.12 und 3.13 laufen lassen
@@ -173,8 +173,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 145 README: CLI-Prüfungen dokumentieren (Bits >= 16, Timeout > 0, Samples >= 1, doppelte Bits)
 - [x] 146 README: --list-algorithms und --version dokumentieren
 - [x] 147 README: Legende der Report-Symbole erklären
-- [ ] 148 README: Architekturüberblick ergänzen
-- [ ] 149 README: Beispielausgabe eines quick-Laufs zeigen
+- [x] 148 README: Architekturüberblick ergänzen
+- [x] 149 README: Beispielausgabe eines quick-Laufs zeigen
 - [x] 150 README: Zeitgewinn 19 s auf ~3,4 s dokumentieren
 - [ ] 151 README: Fehlerbehebungshinweise ergänzen
 - [ ] 152 README: Lizenz und Ressourcenhinweis ergänzen
@@ -199,8 +199,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 168 Workflow: Preset-Auswahl beim manuellen Start
 - [ ] 169 Workflow: Beispiel der Job-Summary dokumentieren
 - [ ] 170 Workflow: Rechte auf contents: read begrenzen (prüfen)
-- [ ] 171 Slop-Guard-Regeln dokumentieren
-- [ ] 172 Slop-Guard um Regel für zu lange Funktionen erweitern
+- [x] 171 Slop-Guard-Regeln dokumentieren
+- [x] 172 Slop-Guard um Regel für zu lange Funktionen erweitern
 - [ ] 173 Slop-Guard als lokalen pre-commit-Hook nutzen
 - [ ] 174 Slop-Guard --json im CI auswerten
 - [ ] 175 Abhängigkeiten exakt pinnen
