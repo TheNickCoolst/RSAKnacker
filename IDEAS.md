@@ -17,12 +17,12 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 010 Williams p+1 mit mehreren Startwerten laufen lassen
 - [ ] 011 Siebintervall im Python-QS vergrößern und messen
 - [ ] 012 GF(2)-Schritt im Python-QS vektorisieren
-- [ ] 013 Aufwärmlauf vor der Messung per --warmup anbieten
+- [x] 013 Aufwärmlauf vor der Messung per --warmup anbieten
 - [ ] 014 CPU-Modell und Kernanzahl im Environment-Abschnitt genauer ausweisen
 - [ ] 015 Speicherbedarf pro Fall über das resource-Modul messen
 - [x] 016 Median statt Mittelwert im Report anzeigen
 - [x] 017 p50/p95-Perzentile im Report ausweisen
-- [ ] 018 Leaderboard alternativ nach maximalen Bits sortieren
+- [x] 018 Leaderboard alternativ nach maximalen Bits sortieren
 - [ ] 019 Mermaid-Diagramm für mehrere Profile gleichzeitig ausgeben
 - [x] 020 Timeout-Fälle in der Tabelle getrennt zählen
 
@@ -34,7 +34,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 024 Neustartgrund (timeout/crash) getrennt ausweisen
 - [x] 025 Task-ID im Worker-Protokoll nutzen, um späte Antworten zu erkennen
 - [x] 026 Alte Restantworten in der Ergebnis-Queue nach Neustart verwerfen
-- [ ] 027 Startzeit des Workers messen und ausweisen
+- [x] 027 Startzeit des Workers messen und ausweisen
 - [ ] 028 Worker vor dem ersten Fall aufwärmen (Algorithmen laden)
 - [ ] 029 SIGTERM im Worker sauber behandeln
 - [ ] 030 Speicher- und CPU-Limits im Worker setzen
@@ -64,11 +64,11 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 051 --list-algorithms mit Name, Kategorie und Beschreibung ergänzen
 - [x] 052 Exit-Code 2 bei Eingabefehlern in der README dokumentieren
 - [x] 053 --dry-run: Suite erzeugen und anzeigen, ohne zu messen
-- [ ] 054 Eingaben aus einer Datei lesen (--bits-file)
+- [x] 054 Eingaben aus einer Datei lesen (--bits-file)
 - [x] 055 Presets per Name aufrufen (--preset quick)
 - [x] 056 Test: unbekannter Algorithmus nennt alle verfügbaren Namen
 - [x] 057 --quiet für weniger Terminal-Ausgabe
-- [ ] 058 Fortschrittsanzeige „Fall x von y“
+- [x] 058 Fortschrittsanzeige „Fall x von y“
 - [x] 059 Fehlermeldung bei --repeat/--interactive ohne --demo-2048 bleibt klar
 - [x] 060 Test: --demo-2048 überschreibt --bits, --profile und --algorithms
 
