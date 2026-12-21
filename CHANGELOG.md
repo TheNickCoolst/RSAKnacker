@@ -4,6 +4,8 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- Vollständige englische README (`README.en.md`) mit wechselseitigem Link in `README.md` angelegt; Dateiliste ergänzt (#160, #196).
+
 - CI-Matrix mit Python `3.12` und `3.13` nachweislich grün in PR #36; IDEAS #137 abgehakt.
 
 - README: echtes Beispiel der `benchmark diff`-Job-Summary mit stabilem Marker, Regressionstabelle und `::warning::`-Hinweisen dokumentiert (#169).
