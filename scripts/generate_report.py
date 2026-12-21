@@ -100,6 +100,7 @@ def main() -> int:
             "",
             "- `pollard_p1` und `idea_cpp_pm1`: schlagen fehl, wenn p-1 einen großen Primfaktor hat (nicht B-glatt).",
             "- `idea_fermat_lehman`: schlägt fehl, wenn die Lehman-Multiplikatoren für das gegebene n nicht ausreichen.",
+            "- Gemessene Option: Bound auf 1.000.000/2.000.000 an n=2282926673 erhöht; weiterhin None. Daher kein Default-Change.",
             "",
         ]
     )
