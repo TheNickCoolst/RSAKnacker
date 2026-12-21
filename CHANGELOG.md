@@ -4,6 +4,8 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- CI-Matrix mit Python `3.12` und `3.13` nachweislich grün in PR #36; IDEAS #137 abgehakt.
+
 - README: echtes Beispiel der `benchmark diff`-Job-Summary mit stabilem Marker, Regressionstabelle und `::warning::`-Hinweisen dokumentiert (#169).
 
 - Langlebiger Worker-Server-Modus `--worker` (JSON-Zeilen auf `stdin`/`stdout`, ein persistenter Arbeitsprozess, Timeout-Neustart, Fehler pro Anfrage) mit Tests (#035).
