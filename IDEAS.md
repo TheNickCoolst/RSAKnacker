@@ -41,13 +41,13 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 031 Test: POSIX nutzt den fork-Kontext, Windows den spawn-Kontext
 - [ ] 032 Schalter --no-isolation für Debugging ergänzen
 - [ ] 033 Traceback bei Worker-Fehlern optional im JSON speichern
-- [ ] 034 Test: Nach Worker-Neustart bleibt kein Kindprozess zurück
+- [x] 034 Test: Nach Worker-Neustart bleibt kein Kindprozess zurück
 - [ ] 035 Server-Modus mit einem Worker für mehrere CLI-Aufrufe
 - [ ] 036 SimpleQueue gegen die aktuelle Queue-Konfiguration messen
 - [ ] 037 Prüfen, ob der spawn-Pfad einen `__main__`-Wächter braucht
 - [ ] 038 Worker-Pfad auf Windows testen
 - [ ] 039 Strg+C in der Warteschleife sauber behandeln
-- [ ] 040 Worker-Abbruch beschleunigen, wenn der Prozess schon beendet ist
+- [x] 040 Worker-Abbruch beschleunigen, wenn der Prozess schon beendet ist
 
 ## C. CLI & Eingabevalidierung (041–060)
 
@@ -81,9 +81,9 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 065 Abschnitt „Fehlgeschlagene Fälle“ mit Fehlermeldung anzeigen
 - [x] 066 Test: leere Ergebnisliste erzeugt gültigen Report
 - [x] 067 Timeouts je Algorithmus im Report zählen
-- [ ] 068 CSV-Export der Ergebnisse anbieten
+- [x] 068 CSV-Export der Ergebnisse anbieten
 - [x] 069 schema_version im JSON ergänzen
-- [ ] 070 Option für kompaktes latest.json
+- [x] 070 Option für kompaktes latest.json
 - [x] 071 Zusammenfassung der Status-Zählung im Report-Kopf
 - [ ] 072 Report-Sprache Deutsch/Englisch wählbar
 - [ ] 073 Mermaid-Diagramm für Timeout-Zählung
@@ -92,7 +92,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 076 Profil-Spalte im Report klar benennen
 - [x] 077 Große n-Werte in Fehlerlisten kürzen (Anfang und Ende)
 - [ ] 078 Farbige Terminal-Ausgabe optional
-- [ ] 079 GITHUB_STEP_SUMMARY nur einmal pro Lauf schreiben
+- [x] 079 GITHUB_STEP_SUMMARY nur einmal pro Lauf schreiben
 - [ ] 080 Vergleich zweier Läufe im Report (Diff)
 
 ## E. Dataset & Testfall-Erzeugung (081–100)

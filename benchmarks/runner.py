@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import csv
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
+import io
 import itertools
 import json
 import math
@@ -170,18 +172,7 @@ class _WorkerProcess:
             _, status, elapsed, factors, err = reply
             return status, elapsed, factors, err
 
-    def stop(self) -> None:
-        proc = self._proc
-        if proc.is_alive():
-            with suppress(BrokenPipeError, OSError, ValueError):
-                self._tasks.put(None)
-            proc.join(timeout=0.5)
-        if proc.is_alive():
-            proc.terminate()
-            proc.join(timeout=1.0)
-        if proc.is_alive():
-            proc.kill()
-            proc.join()
+    def _close_queues(self) -> None:
         # Discard any late replies before closing the queues.
         while True:
             try:
@@ -191,6 +182,24 @@ class _WorkerProcess:
         for q in (self._tasks, self._results):
             q.cancel_join_thread()
             q.close()
+
+    def stop(self) -> None:
+        proc = self._proc
+        if not proc.is_alive():
+            # Fast path: no sentinel, no terminate and no extra join wait.
+            proc.join(timeout=0)
+            self._close_queues()
+            return
+        with suppress(BrokenPipeError, OSError, ValueError):
+            self._tasks.put(None)
+        proc.join(timeout=0.5)
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(timeout=1.0)
+        if proc.is_alive():
+            proc.kill()
+            proc.join()
+        self._close_queues()
 
 
 _WORKER: _WorkerProcess | None = None
@@ -632,6 +641,31 @@ def _interactive_encoder():
     return orjson.dumps
 
 
+def build_csv(results: list[CaseResult]) -> str:
+    buffer = io.StringIO()
+    fields = [
+        "algorithm", "category", "profile", "bits", "sample_index", "run_index",
+        "n", "status", "elapsed_sec", "factors", "error",
+    ]
+    writer = csv.DictWriter(buffer, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    for result in results:
+        writer.writerow({
+            "algorithm": result.algorithm,
+            "category": result.category,
+            "profile": result.profile,
+            "bits": result.bits,
+            "sample_index": result.sample_index,
+            "run_index": result.run_index,
+            "n": result.n,
+            "status": result.status,
+            "elapsed_sec": result.elapsed_sec,
+            "factors": "*".join(result.factors) if result.factors else "",
+            "error": result.error or "",
+        })
+    return buffer.getvalue()
+
+
 @contextmanager
 def _report_writer(directory: Path, interactive: bool):
     directory.mkdir(parents=True, exist_ok=True)
@@ -706,6 +740,11 @@ def main() -> None:
         help="Generate the test suite and print its cases without running measurements.",
     )
     parser.add_argument("--quiet", action="store_true", help="Suppress per-case lines and the report on stdout.")
+    parser.add_argument("--csv", action="store_true", help="Also write results.csv with one row per case.")
+    parser.add_argument(
+        "--compact-json", action="store_true",
+        help="Write latest.json without indentation to reduce its size.",
+    )
     parser.add_argument(
         "--jobs", type=int, default=1,
         help="Worker processes running cases in parallel (default: 1). "
@@ -780,12 +819,21 @@ def main() -> None:
         )
         return
 
+    wrote_step_summary = False
     with _report_writer(Path(args.output_dir), args.interactive) as write_report:
         while True:
             start = time.perf_counter()
             with _demo_timer(use_fixtures and args.timeout > 0) as timed:
                 results = _run_cases(args, bit_sizes, algo_names, profiles, cases, timed)
-            _write_results(args, bit_sizes, algo_names, profiles, results, use_fixtures, prep_seconds, write_report)
+            md_report = _write_results(
+                args, bit_sizes, algo_names, profiles, results, use_fixtures, prep_seconds, write_report
+            )
+            if not wrote_step_summary:
+                step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+                if step_summary:
+                    with open(step_summary, "a", encoding="utf-8") as fh:
+                        fh.write(md_report + "\n")
+                wrote_step_summary = True
             if not args.interactive:
                 return
             duration = _format_duration(time.perf_counter() - start)
@@ -897,7 +945,7 @@ def _run_cases_parallel(
 def _write_results(
     args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
     results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, bytes], None],
-) -> None:
+) -> str:
     parallel = args.jobs > 1 and not args.demo_2048
     json_payload = {
         "schema_version": JSON_SCHEMA_VERSION,
@@ -929,9 +977,13 @@ def _write_results(
     }
     if args.interactive:
         encoded = _interactive_encoder()(json_payload)
+    elif args.compact_json:
+        encoded = json.dumps(json_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     else:
         encoded = json.dumps(json_payload, indent=2, ensure_ascii=False).encode("utf-8")
     write_report("latest.json", encoded)
+    if args.csv:
+        write_report("results.csv", build_csv(results).encode("utf-8"))
 
     md_report = build_markdown_report(
         results=results,
@@ -957,11 +1009,7 @@ def _write_results(
     write_report("summary.md", md_report.encode("utf-8"))
     if not args.quiet:
         print("\n" + md_report)
-
-    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if step_summary:
-        with open(step_summary, "a", encoding="utf-8") as fh:
-            fh.write(md_report + "\n")
+    return md_report
 
 
 if __name__ == "__main__":
