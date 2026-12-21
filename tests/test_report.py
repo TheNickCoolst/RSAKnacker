@@ -4,6 +4,16 @@ import math
 import re
 from pathlib import Path
 
+from scripts.generate_report import (
+    REPORT_CURVE_POINTS,
+    REPORT_EXPECTED_OK,
+    REPORT_MAX_BITS,
+    REPORT_MAX_FAILED,
+    REPORT_MAX_SPEEDUP,
+    REPORT_MIN_ALGORITHMS,
+    REPORT_TOTAL_CASES,
+)
+
 ROOT = Path(__file__).parents[1]
 REPORT = ROOT / "REPORT.md"
 
@@ -34,10 +44,10 @@ def test_report_status_counts_are_consistent() -> None:
     match = re.search(r"\*\*Status:\*\* (\d+) ok, (\d+) timeout, (\d+) failed, (\d+) error", text)
     assert match is not None
     ok_count, timeout_count, failed_count, error_count = (int(value) for value in match.groups())
-    assert ok_count + timeout_count + failed_count + error_count == 420
+    assert ok_count + timeout_count + failed_count + error_count == REPORT_TOTAL_CASES
     assert timeout_count == 0
     assert error_count == 0
-    assert 0 <= failed_count <= 5
+    assert 0 <= failed_count <= REPORT_MAX_FAILED
 
     failed_section = _section(text, "## ❌ Fehlgeschlagene Fälle")
     failed_rows = [
@@ -57,7 +67,7 @@ def test_report_percentiles_are_ordered_and_in_range() -> None:
         match = pattern.match(line)
         if match is not None:
             rows.append(match)
-    assert len(rows) >= 20
+    assert len(rows) >= REPORT_MIN_ALGORITHMS
     total_ok = 0
     for match in rows:
         ok_runs = int(match.group(2))
@@ -68,7 +78,7 @@ def test_report_percentiles_are_ordered_and_in_range() -> None:
         assert p95 >= 0.0
         assert median <= p95 + 1e-9
         total_ok += ok_runs
-    assert total_ok == 419
+    assert total_ok == REPORT_EXPECTED_OK
 
 
 def test_report_leaderboard_values_are_plausible() -> None:
@@ -82,17 +92,17 @@ def test_report_leaderboard_values_are_plausible() -> None:
         match = pattern.match(line)
         if match is not None:
             rows.append(match)
-    assert len(rows) >= 20
+    assert len(rows) >= REPORT_MIN_ALGORITHMS
     for match in rows:
         max_bits = int(match.group(2))
         wins = int(match.group(3))
         timeouts = int(match.group(4))
         speedup = float(match.group(5))
-        assert max_bits == 56
+        assert max_bits == REPORT_MAX_BITS
         assert wins >= 0
         assert timeouts >= 0
         assert math.isfinite(speedup)
-        assert 0.0 < speedup < 1000.0
+        assert 0.0 < speedup < REPORT_MAX_SPEEDUP
 
 
 def test_report_curve_values_are_non_negative() -> None:
@@ -100,5 +110,5 @@ def test_report_curve_values_are_non_negative() -> None:
     match = re.search(r"line \[([0-9., ]+)\]", text)
     assert match is not None
     values = [float(part.strip()) for part in match.group(1).split(",") if part.strip()]
-    assert len(values) == 4
+    assert len(values) == REPORT_CURVE_POINTS
     assert all(value >= 0.0 for value in values)

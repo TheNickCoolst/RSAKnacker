@@ -17,6 +17,23 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = ROOT / "results"
 REPORT_PATH = ROOT / "REPORT.md"
 
+# Reproducible run parameters.
+REPORT_PRESET = "quick"
+REPORT_BITS = "32,40,48,56"
+REPORT_SAMPLES = 5
+REPORT_SEED = 42
+REPORT_TIMEOUT = 30.0
+REPORT_LANG = "de"
+
+# Tolerance and consistency limits consumed by tests/test_report.py.
+REPORT_TOTAL_CASES = 420  # 21 algorithms * 4 bit sizes * 5 samples
+REPORT_EXPECTED_OK = 419
+REPORT_MAX_FAILED = 5
+REPORT_MAX_BITS = 56
+REPORT_MIN_ALGORITHMS = 20
+REPORT_MAX_SPEEDUP = 1000.0
+REPORT_CURVE_POINTS = 4
+
 
 def main() -> int:
     command = [
@@ -24,15 +41,15 @@ def main() -> int:
         "-m",
         "benchmarks.runner",
         "--preset",
-        "quick",
+        REPORT_PRESET,
         "--samples",
-        "5",
+        str(REPORT_SAMPLES),
         "--seed",
-        "42",
+        str(REPORT_SEED),
         "--timeout",
-        "30",
+        str(REPORT_TIMEOUT),
         "--lang",
-        "de",
+        REPORT_LANG,
         "--output-dir",
         str(OUTPUT_DIR),
         "--quiet",
