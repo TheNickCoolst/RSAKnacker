@@ -2108,6 +2108,20 @@ static u128 cpp_siqs(u128 orig_n, unsigned int num_threads, std::atomic<bool> *e
 }
 
 // ============================================================================
+// Trial division idea (mode 11): simple odd trial division up to sqrt(n).
+// Added as an idea, not as a baseline. Faster than Python trial division for
+// small and medium inputs, but still exponential for large semiprimes.
+// ============================================================================
+static u128 trial_division_u128(u128 n) {
+    if (n < 2) return 0;
+    if ((n & 1) == 0) return 2;
+    for (u128 d = 3; d * d <= n; d += 2) {
+        if (n % d == 0) return d;
+    }
+    return 0;
+}
+
+// ============================================================================
 // Unified 64 / 128 / 256-Bit Mode Dispatcher
 // ============================================================================
 static u256 factor_dispatch_256(const u256 &n256, int mode, unsigned int num_threads) {
@@ -2151,6 +2165,8 @@ static u256 factor_dispatch_256(const u256 &n256, int mode, unsigned int num_thr
                           : brent_mont128(n, 1, 1, nullptr);
         } else if (mode == 9) {
             f = cpp_pollard_pm1(n);
+        } else if (mode == 11) {
+            f = trial_division_u128(n);
         } else {
             // Mode 1 (parallel), Mode 10 (4-way ILP), Mode 4 (uber hybrid)
             u128 f_fermat = quick_fermat(n, 2000);
@@ -2198,6 +2214,7 @@ static u256 factor_dispatch_256(const u256 &n256, int mode, unsigned int num_thr
     }
 
     // 124-bit to 250-bit CIOS Mont256 Native Engine!
+    if (mode == 11) return {};
     if (mode == 9) return cpp_pollard_pm1_256(n256);
     if (mode == 5) return cpp_ecm_256(n256, num_threads, nullptr);
     if (mode == 0) return brent_mont256(n256, 1, 1, nullptr);
@@ -2245,7 +2262,7 @@ extern "C" int factor_cstr(const char *n_str, int mode, int threads, char *out_p
 #ifndef BUILD_SHARED_LIB
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::cerr << "Usage: fast_factor <rho|parallel|squfof|qs|uber|ecm|mpqs|siqs|hart|pm1|ilp_rho> <N> [threads]\n";
+        std::cerr << "Usage: fast_factor <rho|parallel|squfof|qs|uber|ecm|mpqs|siqs|hart|pm1|ilp_rho|trial> <N> [threads]\n";
         return 2;
     }
     std::string mode_str = argv[1];
@@ -2260,6 +2277,7 @@ int main(int argc, char **argv) {
     else if (mode_str == "hart") mode = 8;
     else if (mode_str == "pm1") mode = 9;
     else if (mode_str == "ilp_rho") mode = 10;
+    else if (mode_str == "trial") mode = 11;
 
     u256 n = parse_u256(argv[2]);
     unsigned int tc = std::thread::hardware_concurrency();

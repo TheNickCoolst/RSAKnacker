@@ -7,7 +7,7 @@ Die Nummern sind fest und werden nicht verschoben.
 
 - [x] 001 Fälle parallel auf mehreren Kernen rechnen und im Report als „parallel“ kennzeichnen (verfälscht Einzelmessungen)
 - [x] 002 Trial-Division mit Rad 9699690 testen und Startkosten gegen Rechengewinn abwägen
-- [ ] 003 Trial-Division in C++ als Idee ergänzen, nicht als Baseline
+- [x] 003 Trial-Division in C++ als Idee ergänzen, nicht als Baseline
 - [x] 004 Native C++-Bibliothek beim Start vorladen und Ladezeit getrennt ausweisen
 - [x] 005 Importzeit aller Algorithmen messen und in latest.json schreiben
 - [x] 006 Batch-Größe im Rho-Batch-GCD systematisch messen
@@ -111,7 +111,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 092 Test: Ergebnis von generate_suite ist ein RSACase mit p und q
 - [x] 093 Profil „unbalanced“ vorschlagen
 - [x] 094 Import eigener Testzahlen aus CSV
-- [ ] 095 Fortschritt beim Erzeugen vieler Fälle anzeigen
+- [x] 095 Fortschritt beim Erzeugen vieler Fälle anzeigen
 - [x] 096 Generierte Fälle zwischenspeichern
 - [x] 097 Kleinere Primzahlsiebung vor Miller-Rabin testen
 - [x] 098 Test: Profil „all“ liefert Reihenfolge balanced, close_primes, smooth
@@ -157,7 +157,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 132 Test: Abdeckung der Registry gegen unbekannte Namen
 - [ ] 133 Test-Abdeckung mit coverage messen
 - [ ] 134 Testdauer mit pytest --durations prüfen
-- [ ] 135 Konftest für gemeinsame Fixtures
+- [x] 135 Konftest für gemeinsame Fixtures
 - [ ] 136 Tests auf Windows ausführen
 - [ ] 137 Tests unter Python 3.12 und 3.13 laufen lassen
 - [x] 138 Mutationstest für verify_factors
@@ -181,8 +181,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 153 README: Dateiliste des Repos ergänzen
 - [x] 154 README: Verweis auf IDEAS.md
 - [x] 155 Docstring von build_markdown_report ergänzen
-- [ ] 156 Typhinweise in _write_results prüfen
-- [ ] 157 Kommentare für das JSON-Schema ergänzen
+- [x] 156 Typhinweise in _write_results prüfen
+- [x] 157 Kommentare für das JSON-Schema ergänzen
 - [ ] 158 README auf Rechtschreibung prüfen
 - [ ] 159 CHANGELOG.md anlegen
 - [ ] 160 README: englische Fassung anlegen
