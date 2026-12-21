@@ -121,6 +121,10 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--jobs N` rechnet Fälle parallel mit N Arbeitsprozessen (Standard: 1). Werte über 1 markiert der Report als `parallel` und weist darauf hin, dass Einzelmessungen verfälscht werden. `--demo-2048` läuft weiter seriell.
 - `--csv` schreibt zusätzlich `results.csv` mit einer Zeile pro Fall.
 - `--compact-json` schreibt `latest.json` ohne Einrückung und spart dadurch Platz.
+- `--bits-file PFAD` liest Bitgrößen aus einer Datei (Komma, Leerzeichen oder Zeilen; `#`-Kommentare werden ignoriert).
+- `--warmup` führt vor der Messung je Algorithmus einen Aufwärmfall aus, der nicht in die Ergebnisse zählt.
+- `--leaderboard-sort wins|max_bits` wählt die Leaderboard-Reihenfolge (Standard: `wins`).
+- Ohne `--quiet` zeigt der Runner je Fall eine kompakte Zeile mit `Fall x von y`.
 
 ### Report-Symbole
 

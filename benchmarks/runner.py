@@ -136,6 +136,9 @@ def _get_mp_context() -> mp.context.BaseContext:
     return mp.get_context("spawn")
 
 
+_WORKER_START_SECONDS: list[float] = []
+
+
 class _WorkerProcess:
     """Reusable isolated process. A timeout or crash replaces it."""
 
@@ -144,7 +147,10 @@ class _WorkerProcess:
         self._tasks: mp.Queue = ctx.Queue()
         self._results: mp.Queue = ctx.Queue()
         self._proc = ctx.Process(target=_worker_loop, args=(self._tasks, self._results), daemon=True)
+        started = time.perf_counter()
         self._proc.start()
+        self.startup_sec = time.perf_counter() - started
+        _WORKER_START_SECONDS.append(self.startup_sec)
 
     def is_alive(self) -> bool:
         return self._proc.is_alive()
@@ -417,6 +423,7 @@ def build_markdown_report(
     preset: str | None = None,
     jobs: int = 1,
     parallel: bool = False,
+    leaderboard_sort: str = "wins",
 ) -> str:
     """Build the Markdown summary with status counts, leaderboard, tables and curve."""
     status_counts = {status: 0 for status in ("ok", "timeout", "failed", "error")}
@@ -499,7 +506,10 @@ def build_markdown_report(
         geo_speedup = math.exp(sum(math.log(s) for s in speedups) / len(speedups)) if speedups else 0.0
         algo_stats.append((max_bits, wins, geo_speedup, algo, cat, timeouts_count))
 
-    algo_stats.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    if leaderboard_sort == "max_bits":
+        algo_stats.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    else:
+        algo_stats.sort(key=lambda item: (item[1], item[2], item[0]), reverse=True)
     for rank, (max_bits, wins, speedup, algo, cat, timeouts_count) in enumerate(algo_stats, start=1):
         badge = "🧪 IDEA" if cat == "idea" else "📏 BASE"
         sp_str = f"**{speedup:.{TABLE_DECIMALS}f}×**" if speedup > 0 else "—"
@@ -715,6 +725,18 @@ def main() -> None:
     )
     parser.add_argument("--bits", default="32,40,48,56,64", help="Comma-separated RSA bit sizes")
     parser.add_argument(
+        "--bits-file", default=None,
+        help="Read bit sizes from a file (comma, space or newline separated; # comments skipped).",
+    )
+    parser.add_argument(
+        "--warmup", action="store_true",
+        help="Run one untimed warmup case per algorithm before the measured cases.",
+    )
+    parser.add_argument(
+        "--leaderboard-sort", choices=["wins", "max_bits"], default="wins",
+        help="Leaderboard order: wins (default) or max_bits.",
+    )
+    parser.add_argument(
         "--preset", choices=sorted(PRESETS), default=None,
         help="Named bit-size preset: quick, standard or extreme. Overrides --bits.",
     )
@@ -763,6 +785,8 @@ def main() -> None:
     _WORKER_RESTARTS = 0
     for key in _WORKER_RESTART_REASONS:
         _WORKER_RESTART_REASONS[key] = 0
+    _WORKER_START_SECONDS.clear()
+    _shutdown_worker()
 
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -779,6 +803,17 @@ def main() -> None:
     if args.demo_2048:
         args.bits, args.profile, args.algorithms = "2048", "close_primes", "fermat"
         args.preset = None
+    elif args.bits_file:
+        try:
+            content = Path(args.bits_file).read_text(encoding="utf-8")
+        except OSError as exc:
+            parser.error(f"--bits-file could not be read: {exc}")
+        tokens: list[str] = []
+        for line in content.splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line:
+                tokens.extend(re.split(r"[,\s]+", line))
+        args.bits = ",".join(tokens)
     elif args.preset:
         args.bits = ",".join(str(size) for size in PRESETS[args.preset])
 
@@ -845,14 +880,27 @@ def main() -> None:
                 return
 
 
+def _run_warmup(
+    args: argparse.Namespace, algo_names: list[str], cases: Sequence[BenchmarkCase], timed: bool
+) -> None:
+    if not args.warmup or not cases:
+        return
+    warmup_case = cases[0]
+    for name in algo_names:
+        run_single_case(name, ALGORITHMS[name].category, warmup_case, timeout=args.timeout, demo_fixture=timed)
+
+
 def _run_cases(
     args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
     cases: Sequence[BenchmarkCase], timed: bool,
 ) -> list[CaseResult]:
+    _run_warmup(args, algo_names, cases, timed)
     if args.jobs > 1 and not args.demo_2048:
         return _run_cases_parallel(args, bit_sizes, algo_names, profiles, cases)
     results: list[CaseResult] = []
     timed_out_bit: dict[tuple[str, str], int] = {}
+    total_cases = len(cases) * len(algo_names) * args.repeat
+    progress = 0
 
     for prof in profiles:
         for bits in bit_sizes:
@@ -861,6 +909,7 @@ def _run_cases(
                 algo = ALGORITHMS[name]
                 if (algo.name, prof) in timed_out_bit and bits > timed_out_bit[(algo.name, prof)]:
                     for case in bit_cases:
+                        progress += 1
                         results.append(
                             CaseResult(
                                 algorithm=algo.name,
@@ -879,12 +928,14 @@ def _run_cases(
                 for run_index in range(1, args.repeat + 1):
                     label = f"Run {run_index}/{args.repeat} | " if args.repeat > 1 else ""
                     for case in bit_cases:
+                        progress += 1
                         res = run_single_case(
                             algo.name, algo.category, case, timeout=args.timeout, demo_fixture=timed
                         )
                         res.run_index = run_index
                         if not args.quiet and (not args.interactive or res.status != "ok"):
                             print(
+                                f"Fall {progress} von {total_cases} | "
                                 f"[{label}{prof} | {bits:3d}-bit | #{case.sample_index}] "
                                 f"{algo.name:22s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
                                 flush=True,
@@ -918,7 +969,10 @@ def _run_cases_parallel(
         pool.stop()
 
     results: list[CaseResult] = []
-    for (prof, bits, name, run_index, case), (status, elapsed, factors, err) in zip(entries, outcomes):
+    total_cases = len(entries)
+    for progress, ((prof, bits, name, run_index, case), (status, elapsed, factors, err)) in enumerate(
+        zip(entries, outcomes), start=1
+    ):
         res = CaseResult(
             algorithm=name,
             category=ALGORITHMS[name].category,
@@ -934,6 +988,7 @@ def _run_cases_parallel(
         )
         if not args.quiet and not args.interactive:
             print(
+                f"Fall {progress} von {total_cases} | "
                 f"[parallel {prof} | {bits:3d}-bit | #{case.sample_index}] "
                 f"{name:22s} -> {res.status:7s} ({_format_duration(elapsed)})",
                 flush=True,
@@ -963,11 +1018,16 @@ def _write_results(
             "samples": args.samples,
             "repeat": args.repeat,
             "seed": args.seed,
+            "warmup": args.warmup,
+            "leaderboard_sort": args.leaderboard_sort,
         },
         "environment": {
             "runner_version": RUNNER_VERSION,
             "worker_restarts": _WORKER_RESTARTS,
             "worker_restart_reasons": dict(_WORKER_RESTART_REASONS),
+            "worker_start_sec": round(_WORKER_START_SECONDS[-1], 6) if _WORKER_START_SECONDS else None,
+            "worker_start_sec_avg": round(sum(_WORKER_START_SECONDS) / len(_WORKER_START_SECONDS), 6)
+            if _WORKER_START_SECONDS else None,
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
@@ -995,6 +1055,7 @@ def _write_results(
         preset=args.preset,
         jobs=args.jobs,
         parallel=parallel,
+        leaderboard_sort=args.leaderboard_sort,
     )
     if args.demo_2048:
         source = "gespeicherte Testzahlen" if use_fixtures else "neu erzeugte Testzahlen"

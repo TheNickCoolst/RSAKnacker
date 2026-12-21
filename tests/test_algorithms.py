@@ -186,6 +186,90 @@ def test_runner_counts_worker_restarts_after_timeout(monkeypatch: pytest.MonkeyP
     assert runner_mod._WORKER_RESTARTS >= 1
 
 
+def test_cli_warmup_runs_extra_case_without_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    calls: list[str] = []
+    original = runner_mod.run_single_case
+
+    def spy(*args, **kwargs):
+        calls.append(args[0])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(runner_mod, "run_single_case", spy)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "2",
+        "--timeout", "5", "--warmup", "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert calls == ["fermat", "fermat", "fermat"]
+    assert len(data["results"]) == 2
+    assert data["config"]["warmup"] is True
+
+
+def test_cli_bits_file_and_progress_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    bits_file = tmp_path / "bits.txt"
+    bits_file.write_text("# Kommentar\n40, 32\n48\n32\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits-file", str(bits_file), "--algorithms", "fermat,pollard_rho",
+        "--samples", "1", "--timeout", "5", "--output-dir", str(tmp_path),
+    ])
+    main()
+    out = capsys.readouterr().out
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["bits"] == [32, 40, 48]
+    assert data["environment"]["worker_start_sec"] >= 0
+    assert data["environment"]["worker_start_sec_avg"] >= 0
+    assert "Fall 1 von 6" in out and "Fall 6 von 6" in out
+
+    quiet_dir = tmp_path / "quiet"
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--quiet", "--output-dir", str(quiet_dir),
+    ])
+    main()
+    quiet_out = capsys.readouterr().out
+    assert "Fall 1 von" not in quiet_out
+
+
+def test_cli_bits_file_missing_exits_with_code_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits-file", str(tmp_path / "missing.txt"), "--bits", "32",
+    ])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+
+
+def test_leaderboard_sort_by_max_bits() -> None:
+    rows = [
+        CaseResult(
+            algorithm="fermat", category="baseline", profile="balanced", bits=32,
+            sample_index=1, n="15", status="ok", elapsed_sec=0.5, factors=["3", "5"],
+        ),
+        CaseResult(
+            algorithm="fermat", category="baseline", profile="balanced", bits=64,
+            sample_index=1, n="15", status="ok", elapsed_sec=0.5, factors=["3", "5"],
+        ),
+        CaseResult(
+            algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
+            sample_index=1, n="15", status="ok", elapsed_sec=0.01, factors=["3", "5"],
+        ),
+    ]
+    args = (rows, [32, 64], ["fermat", "pollard_rho"], ["balanced"], 15.0, 1)
+    default_report = build_markdown_report(*args)
+    bits_report = build_markdown_report(*args, leaderboard_sort="max_bits")
+    assert default_report.index("| #1 | `pollard_rho`") < default_report.index("| #2 | `fermat`")
+    assert bits_report.index("| #1 | `fermat`") < bits_report.index("| #2 | `pollard_rho`")
+
+
 def test_worker_task_ids_are_unique() -> None:
     ids = [runner_mod._next_task_id() for _ in range(5)]
     assert len(set(ids)) == len(ids) and all(task_id > 0 for task_id in ids)
