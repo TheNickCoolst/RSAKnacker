@@ -1,5 +1,7 @@
 # 🔐 RSAKnacker — High-Performance RSA Factorization & Research Lab
 
+English version: [README.en.md](README.en.md)
+
 Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und Experimentier-Labor, um mit **GitHub Actions** reproduzierbar zu messen, wie lange aktuelle RSA-Faktorisierungsalgorithmen brauchen — und um **eigene neue Ideen** direkt im Leaderboard dagegen antreten zu lassen.
 
 ## ⚡ 21 Algorithmen (Baselines + Native C++20 Ideen bis 250 Bit)
@@ -385,6 +387,7 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `.github/ISSUE_TEMPLATE/new-idea.md`: Vorlage für neue Ideen.
 - `.github/pull_request_template.md`: PR-Vorlage mit Test- und Slop-Checkliste.
 - `CHANGELOG.md`: knappe Änderungsübersicht nach PRs.
+- `README.en.md`: englische Fassung der README.
 - `IDEAS.md`: Liste der Verbesserungsideen.
 
 Die Liste offener Verbesserungen steht in [IDEAS.md](IDEAS.md).

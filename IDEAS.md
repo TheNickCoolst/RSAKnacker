@@ -185,7 +185,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 157 Kommentare für das JSON-Schema ergänzen
 - [x] 158 README auf Rechtschreibung prüfen
 - [x] 159 CHANGELOG.md anlegen
-- [ ] 160 README: englische Fassung anlegen
+- [x] 160 README: englische Fassung anlegen
 
 ## I. CI/CD & Werkzeuge (161–180)
 
@@ -227,7 +227,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 193 API-Docstrings für öffentliche Funktionen
 - [x] 194 Beispiele im Ideen-Template ergänzen
 - [x] 195 Architekturdiagramm erstellen
-- [ ] 196 README ins Englische übersetzen
+- [x] 196 README ins Englische übersetzen
 - [x] 197 Issue-Vorlage für neue Ideen
 - [x] 198 Pull-Request-Vorlage mit Test-Checkliste
 - [ ] 199 Dependabot für Abhängigkeiten aktivieren
