@@ -42,7 +42,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 032 Schalter --no-isolation für Debugging ergänzen
 - [x] 033 Traceback bei Worker-Fehlern optional im JSON speichern
 - [x] 034 Test: Nach Worker-Neustart bleibt kein Kindprozess zurück
-- [ ] 035 Server-Modus mit einem Worker für mehrere CLI-Aufrufe
+- [x] 035 Server-Modus mit einem Worker für mehrere CLI-Aufrufe
 - [x] 036 SimpleQueue gegen die aktuelle Queue-Konfiguration messen
 - [x] 037 Prüfen, ob der spawn-Pfad einen `__main__`-Wächter braucht
 - [ ] 038 Worker-Pfad auf Windows testen
@@ -192,10 +192,10 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 161 Workflow: Test-Job auch bei push auf main ausführen
 - [x] 162 Workflow: Python-Versionsmatrix im Test-Job
 - [x] 163 Workflow: pip-Cache nutzen
-- [ ] 164 Workflow: Native-Bibliothek als Artefakt speichern
-- [ ] 165 Workflow: Benchmark-Ergebnis als PR-Kommentar schreiben
-- [ ] 166 Workflow: Warnung bei Leistungs-Regression
-- [ ] 167 Workflow: Ergebnis-Diff gegen main veröffentlichen
+- [x] 164 Workflow: Native-Bibliothek als Artefakt speichern
+- [x] 165 Workflow: Benchmark-Ergebnis als PR-Kommentar schreiben
+- [x] 166 Workflow: Warnung bei Leistungs-Regression
+- [x] 167 Workflow: Ergebnis-Diff gegen main veröffentlichen
 - [x] 168 Workflow: Preset-Auswahl beim manuellen Start
 - [ ] 169 Workflow: Beispiel der Job-Summary dokumentieren
 - [x] 170 Workflow: Rechte auf contents: read begrenzen (prüfen)
@@ -222,8 +222,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 188 Tote Hilfsfunktionen suchen
 - [x] 189 Duplizierten Code in Report-Funktionen reduzieren
 - [x] 190 Status-Zeichenketten als Konstanten zentralisieren
-- [ ] 191 Fehlermeldungen einheitlich auf Englisch
-- [ ] 192 Logging-Modul statt print im Runner
+- [x] 191 Fehlermeldungen einheitlich auf Englisch
+- [x] 192 Logging-Modul statt print im Runner
 - [x] 193 API-Docstrings für öffentliche Funktionen
 - [x] 194 Beispiele im Ideen-Template ergänzen
 - [x] 195 Architekturdiagramm erstellen

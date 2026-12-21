@@ -2271,6 +2271,97 @@ def test_ctrl_c_in_interactive_wait_exits_cleanly(tmp_path: Path, monkeypatch: p
     assert runner_mod._WORKER is None
 
 
+def test_cli_verbose_logs_debug_details(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "--bits",
+            "32",
+            "--algorithms",
+            "fermat",
+            "--samples",
+            "1",
+            "--timeout",
+            "5",
+            "--verbose",
+            "--output-dir",
+            str(tmp_path),
+        ],
+    )
+    main()
+    out = capsys.readouterr().out
+    assert "Resolved algorithms: fermat" in out
+    assert "Prepared 1 cases" in out
+    assert "Started isolated worker" in out
+    assert "Wrote latest.json and summary.md" in out
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["verbose"] is True
+
+
+def test_cli_quiet_and_verbose_are_mutually_exclusive(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--quiet", "--verbose"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert "not allowed" in capsys.readouterr().err
+
+
+def test_worker_server_mode_reuses_worker_and_recovers_from_timeout() -> None:
+    hard = generate_semiprime(bits=72, rng=random.Random(11), profile="balanced")
+    requests = [
+        json.dumps({"id": "first", "n": 10403, "algorithms": ["fermat", "pollard_rho"], "timeout": 5}),
+        json.dumps({"id": "second", "n": 10403, "algorithms": "fermat", "timeout": 5}),
+        json.dumps({"id": "slow", "n": hard.n, "algorithms": ["trial_division"], "timeout": 0.05}),
+        json.dumps({"id": "third", "n": 10403, "algorithms": ["fermat"], "timeout": 5}),
+        "not json",
+        json.dumps({"id": "bad-algo", "n": 10403, "algorithms": ["missing_algo"], "timeout": 5}),
+        json.dumps({"id": "bad-timeout", "n": 10403, "timeout": 0}),
+    ]
+    proc = subprocess.run(
+        [sys.executable, "-m", "benchmarks.runner", "--worker"],
+        input="\n".join(requests) + "\n",
+        capture_output=True,
+        text=True,
+        cwd=Path(__file__).parents[1],
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    responses = [json.loads(line) for line in proc.stdout.splitlines()]
+    assert len(responses) == len(requests)
+    first, second, slow, third, bad_json, bad_algo, bad_timeout = responses
+
+    assert first["id"] == "first" and first["ok"] is True
+    by_algo = {row["algorithm"]: row for row in first["results"]}
+    assert by_algo["fermat"]["status"] == "ok" and by_algo["fermat"]["factors"] == ["101", "103"]
+    assert by_algo["pollard_rho"]["status"] == "ok"
+    assert second["ok"] is True and second["worker_pid"] == first["worker_pid"]
+    assert second["worker_restarts"] == 0
+
+    assert slow["ok"] is True and slow["results"][0]["status"] == "timeout"
+    assert slow["worker_restarts"] >= 1
+    assert third["ok"] is True and third["worker_pid"] is not None
+    assert third["worker_pid"] != first["worker_pid"]
+
+    assert bad_json["ok"] is False and bad_json["id"] is None and "JSON" in bad_json["error"]
+    assert bad_algo["ok"] is False and "missing_algo" in bad_algo["error"]
+    assert bad_timeout["ok"] is False and "timeout" in bad_timeout["error"]
+
+
+def test_worker_mode_rejects_demo_flags(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--worker", "--demo-2048"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert "--worker" in capsys.readouterr().err
+
+
 def test_ctrl_c_during_run_stops_worker_and_exits_cleanly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2298,7 +2389,7 @@ def test_ctrl_c_during_run_stops_worker_and_exits_cleanly(
         ],
     )
     main()
-    assert "Abgebrochen" in capsys.readouterr().err
+    assert "Aborted" in capsys.readouterr().err
     assert runner_mod._WORKER is None
 
 
