@@ -6,7 +6,7 @@ Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und
 
 | Algorithmus | Typ | Sprache | Highlight |
 |---|---|---|---|
-| `trial_division` | 📏 Baseline | Python | `6k ± 1`-Referenz |
+| `trial_division` | 📏 Baseline | Python | Wheel-510510-Trial-Division bis √n |
 | `fermat` | 📏 Baseline | Python | Nahe Primzahlen (`close_primes`) |
 | `pollard_rho` | 📏 Baseline | Python | Brent-Rho + Batch-GCD |
 | `pollard_p1` | 📏 Baseline | Python | Glattes `p - 1` |
@@ -64,9 +64,77 @@ Für den Standard-Seed 42 und bis zu drei Beispiele lädt der Runner die Produkt
 aus `benchmarks/demo_2048.txt`. Bei einem anderen Seed oder mehr Beispielen
 erzeugt er die komplette Serie neu. Fermat berechnet die Faktoren bei jedem Lauf.
 Auf macOS und Linux laufen die gespeicherten Beispiele bei freiem `SIGALRM`
-direkt im Hauptprozess. Andernfalls startet der Runner wie bisher für jedes
-Beispiel einen eigenen Prozess. Das Zeitlimit gilt in beiden Fällen pro Beispiel.
+direkt im Hauptprozess. Sonst nutzt der Runner einen eigenen Arbeitsprozess.
+Der Runner startet diesen Prozess einmal und verwendet ihn für alle Beispiele
+weiter. Nach einem Timeout oder Absturz startet er einen neuen Prozess.
+Das Zeitlimit gilt in beiden Fällen pro Beispiel.
 Der Runner prüft das Ergebnis und protokolliert Vorbereitung und Faktorisierung
 getrennt in `results/latest.json` und `results/summary.md`. Die Messwerte gelten
 nur für diese künstlichen Beispiele und lassen sich nicht auf reguläre
 RSA-2048-Schlüssel übertragen.
+
+## 🛠️ Lokal ausführen
+
+Kurzer Benchmark-Lauf:
+
+```bash
+python3 -m benchmarks.runner --bits "32,40,48,56" --algorithms all --profile balanced --timeout 12 --samples 3 --output-dir results
+```
+
+Tests:
+
+```bash
+python3 -m pytest -q
+```
+
+Native-Bibliothek neu bauen (macOS/Linux, g++):
+
+```bash
+g++ -O3 -march=native -flto -funroll-loops -pthread -std=c++20 -shared -fPIC -DBUILD_SHARED_LIB native/fast_factor.cpp -o native/libfast_factor.so
+```
+
+Slop-Guard für den Diff gegen HEAD:
+
+```bash
+python3 .github/scripts/slop_guard.py --base HEAD
+```
+
+### CLI-Regeln
+
+- `--bits` braucht ganze Zahlen ab 16. Doppelte Bitgrößen werden entfernt und aufsteigend sortiert.
+- `--timeout` muss größer als 0 sein.
+- `--samples` muss mindestens 1 sein.
+- Eingabefehler beenden den Runner mit Exit-Code 2.
+- `--list-algorithms` zeigt alle Algorithmen mit Kategorie und Beschreibung.
+- `--version` zeigt die Runner-Version.
+- `--algorithms` lehnt doppelte Namen ab.
+- `--dry-run` erzeugt die Testserie und zeigt die Fälle, ohne zu messen.
+- `--quiet` unterdrückt die Einzelzeilen und den Report auf dem Terminal.
+
+### Report-Symbole
+
+| Symbol | Bedeutung |
+|---|---|
+| ✅ | Alle Beispiele sind ok. |
+| ⚠️ | Nur ein Teil der Beispiele ist ok. |
+| ⏱️ | Timeout. |
+| ❌ | failed oder error. |
+
+### Beschleunigung
+
+Der Preset-Lauf `quick` (`32,40,48,56` Bit, `balanced`, Timeout 12 s, 3 Samples)
+brauchte vorher etwa 19 s. Mit wiederverwendetem Arbeitsprozess und
+Wheel-510510-Trial-Division braucht er bei ruhigem Rechner etwa 3,4 s. Das sind
+rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
+
+### Dateien
+
+- `benchmarks/runner.py`: Ablauf, Arbeitsprozess, CLI, JSON- und Markdown-Report.
+- `benchmarks/dataset.py`: Testfall-Erzeugung und Primzahltest.
+- `benchmarks/demo_2048.txt`: gespeicherte 2048-Bit-Testzahlen.
+- `algorithms/`: Baselines, Ideen, Vorlage und C++-Anbindung.
+- `native/fast_factor.cpp`: C++20-Kern.
+- `tests/`: Unit-Tests.
+- `IDEAS.md`: Liste der Verbesserungsideen.
+
+Die Liste offener Verbesserungen steht in [IDEAS.md](IDEAS.md).

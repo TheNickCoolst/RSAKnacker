@@ -9,10 +9,17 @@ import time
 
 import pytest
 
-from algorithms import ALGORITHMS
+import benchmarks.runner as runner_mod
+from algorithms import ALGORITHMS, get_algorithms
 from algorithms.base import verify_factors
-from benchmarks.dataset import BenchmarkCase, generate_semiprime
-from benchmarks.runner import _report_writer, main, run_single_case
+from benchmarks.dataset import (
+    BenchmarkCase,
+    RSACase,
+    generate_semiprime,
+    generate_suite,
+    is_probable_prime,
+)
+from benchmarks.runner import CaseResult, _report_writer, build_markdown_report, main, run_single_case
 
 
 @pytest.mark.parametrize("profile", ["balanced", "close_primes", "smooth"])
@@ -49,6 +56,19 @@ def test_mont256_cracks_144bit_smooth_rsa() -> None:
     case = generate_semiprime(bits=144, rng=rng, profile="smooth")
     res = ALGORITHMS["idea_cpp_pm1"].factor(case.n)
     assert verify_factors(case.n, res), f"Mont256 p-1 failed on 144-bit smooth n={case.n}"
+
+
+def test_runner_worker_reuse_and_timeout_recovery() -> None:
+    rng = random.Random(4242)
+    case = generate_semiprime(bits=32, rng=rng, profile="balanced")
+    hard = generate_semiprime(bits=72, rng=rng, profile="balanced")
+    for _ in range(3):
+        res = run_single_case("pollard_rho", "baseline", case, timeout=5)
+        assert res.status == "ok" and verify_factors(case.n, tuple(map(int, res.factors)))
+    timed_out = run_single_case("trial_division", "baseline", hard, timeout=0.05)
+    assert timed_out.status == "timeout" and timed_out.elapsed_sec == 0.05
+    recovered = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert recovered.status == "ok" and recovered.factors == res.factors
 
 
 @pytest.mark.parametrize("repeat", [1, 10])
@@ -128,3 +148,319 @@ def test_demo_timeout_restores_timer(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.status == "timeout" and result.elapsed_sec == 0.01
     assert signal.getitimer(signal.ITIMER_REAL) == (0, 0)
     assert signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
+
+
+def test_get_algorithms_unknown_lists_available() -> None:
+    with pytest.raises(ValueError) as excinfo:
+        get_algorithms("does_not_exist")
+    message = str(excinfo.value)
+    assert "does_not_exist" in message
+    for name in ALGORITHMS:
+        assert name in message
+
+
+def test_runner_worker_crash_recovers() -> None:
+    rng = random.Random(77)
+    case = generate_semiprime(bits=28, rng=rng, profile="balanced")
+    first = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert first.status == "ok"
+    assert runner_mod._WORKER is not None
+    runner_mod._WORKER._proc.kill()
+    runner_mod._WORKER._proc.join(5)
+    crashed = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert crashed.status == "error"
+    recovered = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert recovered.status == "ok" and recovered.factors == first.factors
+    assert runner_mod._WORKER is not None and runner_mod._WORKER.is_alive()
+
+
+def test_runner_counts_worker_restarts_after_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_mod, "_WORKER_RESTARTS", 0)
+    rng = random.Random(11)
+    hard = generate_semiprime(bits=72, rng=rng, profile="balanced")
+    res = run_single_case("trial_division", "baseline", hard, timeout=0.05)
+    assert res.status == "timeout"
+    assert runner_mod._WORKER_RESTARTS >= 1
+
+
+def test_algorithm_registry_contracts() -> None:
+    for name, algo in ALGORITHMS.items():
+        assert algo.name == name
+        assert algo.description.strip()
+        assert algo.category in ("baseline", "idea")
+
+
+def test_trial_division_edge_cases() -> None:
+    algo = ALGORITHMS["trial_division"]
+    assert algo.factor(1) is None and algo.factor(2) is None and algo.factor(3) is None
+    assert algo.factor(4) == (2, 2)
+    assert algo.factor(9) == (3, 3)
+    assert algo.factor(49) == (7, 7)
+    for prime in (5, 101, 7919, 104729):
+        assert algo.factor(prime) is None
+
+
+def test_trial_division_above_wheel() -> None:
+    algo = ALGORITHMS["trial_division"]
+    for p, q in ((101, 103), (1009, 1013), (7919, 7907)):
+        result = algo.factor(p * q)
+        assert result is not None and result[0] <= result[1] and result[0] * result[1] == p * q
+
+
+def test_dataset_validation_and_primality() -> None:
+    rng = random.Random(5)
+    with pytest.raises(ValueError):
+        generate_suite([32], samples=0)
+    with pytest.raises(ValueError):
+        generate_suite([], samples=1)
+    with pytest.raises(ValueError):
+        generate_semiprime(8, rng, "balanced")
+    with pytest.raises(ValueError):
+        generate_suite([8], samples=1)
+    assert is_probable_prime(0) is False
+    assert is_probable_prime(1) is False
+    assert is_probable_prime(-7) is False
+    suite = generate_suite([32], samples=2, profile="balanced", seed=1)
+    assert all(isinstance(c, RSACase) and c.p * c.q == c.n for c in suite)
+
+
+def test_cli_list_algorithms(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--list-algorithms"])
+    main()
+    out = capsys.readouterr().out
+    assert len(out.splitlines()) == len(ALGORITHMS)
+    for name in ALGORITHMS:
+        assert name in out
+    assert "baseline" in out and "idea" in out
+
+
+def test_cli_version(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--version"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 0
+    assert runner_mod.RUNNER_VERSION in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", ["abc", "", "32,abc", "8", "32,8"])
+def test_cli_rejects_invalid_bits(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bad: str
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--bits", bad, "--algorithms", "fermat"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert "--bits" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flag", ["--timeout", "--samples"])
+def test_cli_rejects_non_positive_numbers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", flag, "0"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert flag in capsys.readouterr().err
+
+
+def test_cli_dedups_sorts_bits_and_records_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "48, 32,48,40", "--algorithms", "fermat", "--profile", "close_primes",
+        "--samples", "1", "--timeout", "5", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["bits"] == [32, 40, 48]
+    assert data["schema_version"] == runner_mod.JSON_SCHEMA_VERSION == 1
+    assert data["environment"]["runner_version"] == runner_mod.RUNNER_VERSION
+    assert data["environment"]["worker_restarts"] == 0
+    report = (tmp_path / "summary.md").read_text()
+    assert f"**Runner:** {runner_mod.RUNNER_VERSION}" in report
+    assert "3 ok, 0 timeout, 0 failed, 0 error" in report
+    assert "Legende" in report
+
+
+def test_markdown_report_handles_empty_results() -> None:
+    report = build_markdown_report([], [32], ["fermat"], ["balanced"], 15.0, 1)
+    assert "0 ok, 0 timeout, 0 failed, 0 error" in report
+    assert "Fehlgeschlagene Fälle" not in report
+    assert "Extrapolation" not in report
+
+
+def test_markdown_report_lists_failed_cases() -> None:
+    failed = CaseResult(
+        algorithm="fermat", category="baseline", profile="balanced", bits=32,
+        sample_index=1, n="15", status="failed", elapsed_sec=0.01, error="Invalid | result",
+    )
+    report = build_markdown_report([failed], [32], ["fermat"], ["balanced"], 15.0, 1)
+    assert "Fehlgeschlagene Fälle" in report
+    assert "1 failed" in report
+    assert "Invalid \\| result" in report
+
+
+def test_cli_rejects_duplicate_algorithms(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--algorithms", "fermat, fermat", "--bits", "32"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert "duplicate" in capsys.readouterr().err
+
+
+def test_cli_tolerates_spaces_in_lists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", " 32 , 40 ", "--algorithms", " fermat , pollard_rho ",
+        "--samples", "1", "--timeout", "5", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["bits"] == [32, 40]
+    assert data["config"]["algorithms"] == ["fermat", "pollard_rho"]
+
+
+def test_cli_dry_run_prints_cases_without_measuring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--dry-run", "--output-dir", str(tmp_path / "out"),
+    ])
+    main()
+    out = capsys.readouterr().out
+    assert "Dry run: 1 cases" in out and "n=" in out
+    assert not (tmp_path / "out").exists()
+
+
+def test_cli_quiet_suppresses_terminal_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--quiet", "--timeout", "5", "--output-dir", str(tmp_path),
+    ])
+    main()
+    assert capsys.readouterr().out == ""
+    assert (tmp_path / "latest.json").exists() and (tmp_path / "summary.md").exists()
+
+
+@pytest.mark.parametrize("flag", ["--repeat", "--interactive"])
+def test_cli_demo_only_flags_are_validated(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    argv = ["runner", flag] + (["2"] if flag == "--repeat" else [])
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert f"{flag} requires --demo-2048" in capsys.readouterr().err
+
+
+def test_cli_demo_2048_overrides_other_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--demo-2048", "--samples", "1", "--bits", "32", "--profile", "smooth",
+        "--algorithms", "fermat", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["bits"] == [2048]
+    assert data["config"]["profile"] == "close_primes"
+    assert data["config"]["algorithms"] == ["fermat"]
+
+
+def test_cli_list_algorithms_skips_measurement(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail(*args, **kwargs):
+        raise AssertionError("measurement must not run")
+
+    monkeypatch.setattr(runner_mod, "run_single_case", fail)
+    monkeypatch.setattr(sys, "argv", ["runner", "--list-algorithms", "--bits", "32"])
+    main()
+    assert len(capsys.readouterr().out.splitlines()) == len(ALGORITHMS)
+
+
+def test_markdown_report_without_successes_and_timeout_counts() -> None:
+    timeout = CaseResult(
+        algorithm="fermat", category="baseline", profile="balanced", bits=32,
+        sample_index=1, n="15", status="timeout", elapsed_sec=15.0,
+    )
+    ok = CaseResult(
+        algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
+        sample_index=1, n="15", status="ok", elapsed_sec=0.01, factors=["3", "5"],
+    )
+    report = build_markdown_report([timeout, ok], [32], ["fermat", "pollard_rho"], ["balanced"], 15.0, 1)
+    assert "1 ok, 1 timeout, 0 failed, 0 error" in report
+    assert "| `fermat` | 📏 BASE | — | 0 | 1 |" in report
+    assert report == report.rstrip("\n") + "\n" and not report.endswith("\n\n")
+
+
+def test_wheel_build_and_constants() -> None:
+    from algorithms.trial_division import WHEEL_SIZE, _build_wheel
+
+    assert WHEEL_SIZE == 510510
+    assert _build_wheel(()) == (2, (1,), 1)
+    first, steps, modulus = _build_wheel((2, 3))
+    assert (first, modulus, sum(steps)) == (5, 6, 6)
+
+
+def test_fermat_and_rho_on_edges() -> None:
+    fermat = ALGORITHMS["fermat"]
+    assert fermat.factor(49) == (7, 7) and fermat.factor(121) == (11, 11)
+    rho = ALGORITHMS["pollard_rho"]
+    for prime in (5, 101, 7919, 1000003):
+        assert rho.factor(prime) is None
+
+
+def test_verify_factors_shapes() -> None:
+    assert verify_factors(15, (3, 5)) and verify_factors(15, [3, 5])
+    assert not verify_factors(15, (3, 5, 1))
+    assert not verify_factors(15, (True, 15))
+    assert not verify_factors(15, None)
+
+
+def test_close_primes_profile_keeps_gap() -> None:
+    rng = random.Random(9)
+    case = generate_semiprime(bits=32, rng=rng, profile="close_primes")
+    assert case.q > case.p and case.q - case.p >= 2
+    assert is_probable_prime(case.p) and is_probable_prime(case.q)
+
+
+def test_profile_all_order_and_seed_variation() -> None:
+    suite = generate_suite([32], samples=1, profile="all", seed=3)
+    assert [c.profile for c in suite] == ["balanced", "close_primes", "smooth"]
+    a = generate_suite([32], samples=1, profile="balanced", seed=1)
+    b = generate_suite([32], samples=1, profile="balanced", seed=2)
+    assert a[0].n != b[0].n
+
+
+def test_large_bits_keep_exact_length() -> None:
+    suite = generate_suite([128, 144], samples=1, profile="balanced", seed=7)
+    assert [c.n.bit_length() for c in suite] == [128, 144]
+
+
+def test_demo_2048_fixture_values() -> None:
+    path = Path(__file__).parents[1] / "benchmarks" / "demo_2048.txt"
+    numbers = [int(line) for line in path.read_text().splitlines() if line.strip()]
+    assert len(numbers) == 3
+    for n in numbers:
+        assert n.bit_length() == 2048
+        res = ALGORITHMS["fermat"].factor(n)
+        assert res is not None and verify_factors(n, res)
+        assert all(is_probable_prime(p) and p.bit_length() == 1024 for p in res)
+
+
+@pytest.mark.parametrize("algo_name", sorted(ALGORITHMS.keys()))
+def test_algorithms_handle_primes(algo_name: str) -> None:
+    algo = ALGORITHMS[algo_name]
+    for prime in (5, 101, 7919, 1000003):
+        assert algo.factor(prime) is None

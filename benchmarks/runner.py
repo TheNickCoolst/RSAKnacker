@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+import atexit
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -10,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import queue
 import signal
 import threading
 import time
@@ -41,6 +43,9 @@ class CaseResult:
 
 _Outcome = tuple[str, float, list[str] | None, str | None]
 
+RUNNER_VERSION = "1.1.0"
+JSON_SCHEMA_VERSION = 1
+
 
 @lru_cache(maxsize=16)
 def _decimal(value: int) -> str:
@@ -58,11 +63,17 @@ def _measure(algo_name: str, n: int) -> _Outcome:
     return "ok", elapsed, [_decimal(p) for p in sorted(res)], None
 
 
-def _worker_run(algo_name: str, n: int, queue: mp.Queue) -> None:
-    try:
-        queue.put(_measure(algo_name, n))
-    except Exception as exc:
-        queue.put(("error", 0.0, None, f"{type(exc).__name__}: {exc}"))
+def _worker_loop(tasks: mp.Queue, results: mp.Queue) -> None:
+    # One long-lived process handles all cases, so Python is not restarted per case.
+    while True:
+        task = tasks.get()
+        if task is None:
+            return
+        algo_name, n = task
+        try:
+            results.put(_measure(algo_name, n))
+        except Exception as exc:
+            results.put(("error", 0.0, None, f"{type(exc).__name__}: {exc}"))
 
 
 def _demo_expired(signum, frame):
@@ -103,30 +114,85 @@ def _run_demo_fixture(n: int, timeout: float) -> _Outcome:
 def _get_mp_context() -> mp.context.BaseContext:
     import multiprocessing as mp
 
-    # 'fork' on Linux avoids ~150 ms Python interpreter startup per benchmark case (50x faster runner)
-    if platform.system() == "Linux" and "fork" in mp.get_all_start_methods():
+    # 'fork' on Linux and macOS avoids Python interpreter startup for the worker.
+    if "fork" in mp.get_all_start_methods():
         return mp.get_context("fork")
     return mp.get_context("spawn")
 
 
-def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
-    ctx = _get_mp_context()
-    queue: mp.Queue = ctx.Queue()
-    proc = ctx.Process(target=_worker_run, args=(algo_name, n, queue))
-    proc.start()
-    proc.join(timeout=timeout)
+class _WorkerProcess:
+    """Reusable isolated process. A timeout or crash replaces it."""
 
-    if proc.is_alive():
-        proc.terminate()
-        proc.join(timeout=2.0)
+    def __init__(self) -> None:
+        ctx = _get_mp_context()
+        self._tasks: mp.Queue = ctx.Queue()
+        self._results: mp.Queue = ctx.Queue()
+        self._proc = ctx.Process(target=_worker_loop, args=(self._tasks, self._results), daemon=True)
+        self._proc.start()
+
+    def is_alive(self) -> bool:
+        return self._proc.is_alive()
+
+    def run(self, algo_name: str, n: int, timeout: float) -> _Outcome:
+        if not self._proc.is_alive():
+            return "error", 0.0, None, "Worker exited without returning a result"
+
+        self._tasks.put((algo_name, n))
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "timeout", timeout, None, None
+            try:
+                return self._results.get(timeout=min(remaining, 0.05))
+            except queue.Empty:
+                if not self._proc.is_alive():
+                    return "error", 0.0, None, "Worker exited without returning a result"
+
+    def stop(self) -> None:
+        proc = self._proc
+        if proc.is_alive():
+            with suppress(BrokenPipeError, OSError, ValueError):
+                self._tasks.put(None)
+            proc.join(timeout=0.5)
+        if proc.is_alive():
+            proc.terminate()
+            proc.join(timeout=1.0)
         if proc.is_alive():
             proc.kill()
             proc.join()
-        return "timeout", timeout, None, None
+        for q in (self._tasks, self._results):
+            q.cancel_join_thread()
+            q.close()
 
-    if not queue.empty():
-        return queue.get()
-    return "error", 0.0, None, "Worker exited without returning a result"
+
+_WORKER: _WorkerProcess | None = None
+_WORKER_LOCK = threading.Lock()
+_WORKER_RESTARTS = 0
+
+
+def _shutdown_worker() -> None:
+    global _WORKER
+    with _WORKER_LOCK:
+        if _WORKER is not None:
+            _WORKER.stop()
+            _WORKER = None
+
+
+atexit.register(_shutdown_worker)
+
+
+def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
+    global _WORKER, _WORKER_RESTARTS
+    with _WORKER_LOCK:
+        if _WORKER is None:
+            _WORKER = _WorkerProcess()
+        outcome = _WORKER.run(algo_name, n, timeout)
+        if outcome[0] == "timeout" or not _WORKER.is_alive():
+            _WORKER.stop()
+            _WORKER = None
+            _WORKER_RESTARTS += 1
+        return outcome
 
 
 def run_single_case(
@@ -210,12 +276,21 @@ def build_markdown_report(
     timeout: float,
     samples: int,
 ) -> str:
+    """Build the Markdown summary with status counts, leaderboard, tables and curve."""
+    status_counts = {status: 0 for status in ("ok", "timeout", "failed", "error")}
+    for result in results:
+        status_counts[result.status] = status_counts.get(result.status, 0) + 1
+
     lines: list[str] = [
         "# 🔐 RSAKnacker — Benchmark & Research Report",
         "",
         f"- **Timestamp (UTC):** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
         f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine()}` | **{os.cpu_count()} CPU Cores**",
         f"- **Config:** Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
+        f"- **Runner:** {RUNNER_VERSION} | **Status:** {status_counts['ok']} ok, {status_counts['timeout']} timeout, "
+        f"{status_counts['failed']} failed, {status_counts['error']} error",
+        "",
+        "Legende: ✅ alle Beispiele ok · ⚠️ nur ein Teil der Beispiele ok · ⏱️ Timeout · ❌ failed oder error",
         "",
     ]
 
@@ -234,16 +309,33 @@ def build_markdown_report(
                 if subset and all(r.status == "ok" for r in subset):
                     avg_map[(prof, algo, bits)] = sum(r.elapsed_sec for r in subset) / len(subset)
 
+    failed_cases = [r for r in results if r.status in ("failed", "error")]
+    if failed_cases:
+        lines.append("## ❌ Fehlgeschlagene Fälle")
+        lines.append("")
+        lines.append("| Algorithm | Profile | Bits | Sample | Status | Error |")
+        lines.append("|---|---|---|---|---|---|")
+        for r in failed_cases:
+            err = (r.error or "").replace("|", "\\|").replace("\n", " ")
+            lines.append(
+                f"| `{r.algorithm}` | `{r.profile}` | {r.bits}-bit | #{r.sample_index} | `{r.status}` | {err} |"
+            )
+        lines.append("")
+
     lines.append("## 🏆 Algorithm Leaderboard")
     lines.append("")
-    lines.append("| Rank | Algorithm | Type | Max Bits Factored (test data) | Wins | Avg Speedup vs `pollard_rho` |")
-    lines.append("|---|---|---|---|---|---|")
+    lines.append(
+        "| Rank | Algorithm | Type | Max Bits Factored (test data) | Wins | Timeouts "
+        "| Avg Speedup vs `pollard_rho` |"
+    )
+    lines.append("|---|---|---|---|---|---|---|")
 
     algo_stats = []
     for algo in algo_names:
         cat = ALGORITHMS[algo].category
         solved_bits = [b for (p, a, b) in avg_map if a == algo]
         max_bits = max(solved_bits) if solved_bits else 0
+        timeouts_count = sum(1 for r in results if r.algorithm == algo and r.status == "timeout")
 
         wins = 0
         speedups: list[float] = []
@@ -260,14 +352,16 @@ def build_markdown_report(
                     speedups.append(t_base / t_algo)
 
         geo_speedup = math.exp(sum(math.log(s) for s in speedups) / len(speedups)) if speedups else 0.0
-        algo_stats.append((max_bits, wins, geo_speedup, algo, cat))
+        algo_stats.append((max_bits, wins, geo_speedup, algo, cat, timeouts_count))
 
     algo_stats.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
-    for rank, (max_bits, wins, speedup, algo, cat) in enumerate(algo_stats, start=1):
+    for rank, (max_bits, wins, speedup, algo, cat, timeouts_count) in enumerate(algo_stats, start=1):
         badge = "🧪 IDEA" if cat == "idea" else "📏 BASE"
         sp_str = f"**{speedup:.2f}×**" if speedup > 0 else "—"
         mb_str = f"**{max_bits}-bit**" if max_bits > 0 else "—"
-        lines.append(f"| #{rank} | `{algo}` | {badge} | {mb_str} | {wins} | {sp_str} |")
+        lines.append(
+            f"| #{rank} | `{algo}` | {badge} | {mb_str} | {wins} | {timeouts_count} | {sp_str} |"
+        )
 
     lines.append("")
 
@@ -334,7 +428,7 @@ def build_markdown_report(
         )
 
     if len(best_per_bit) < 2:
-        return "\n".join(lines)
+        return "\n".join(lines).rstrip() + "\n"
 
     lines.append(f"## 🔮 Scaling & RSA-2048 Extrapolation (`{primary_prof}`)")
     lines.append("")
@@ -359,7 +453,7 @@ def build_markdown_report(
         lines.append(f"| `{algo}` | **{growth_8:.2f}×** | " + " | ".join(ests) + " |")
 
     lines.append("")
-    return "\n".join(lines)
+    return "\n".join(lines).rstrip() + "\n"
 
 
 @lru_cache(maxsize=1)
@@ -413,6 +507,7 @@ def _report_writer(directory: Path, interactive: bool):
 
 
 def main() -> None:
+    global _WORKER_RESTARTS
     parser = argparse.ArgumentParser(description="Run RSA factorization benchmarks.")
     parser.add_argument(
         "--demo-2048", action="store_true",
@@ -435,8 +530,28 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
     parser.add_argument("--output-dir", default="results", help="Directory for JSON & Markdown output")
+    parser.add_argument("--version", action="version", version=f"RSAKnacker {RUNNER_VERSION}")
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="Generate the test suite and print its cases without running measurements.",
+    )
+    parser.add_argument("--quiet", action="store_true", help="Suppress per-case lines and the report on stdout.")
+    parser.add_argument(
+        "--list-algorithms", action="store_true",
+        help="List all registered algorithms with category and description, then exit.",
+    )
     args = parser.parse_args()
 
+    if args.list_algorithms:
+        for algo in get_algorithms("all"):
+            print(f"{algo.name:22s} {algo.category:8s} {algo.description}")
+        return
+    _WORKER_RESTARTS = 0
+
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
+    if args.samples < 1:
+        parser.error("--samples must be positive")
     if args.repeat < 1:
         parser.error("--repeat must be positive")
     if args.repeat != 1 and not args.demo_2048:
@@ -446,7 +561,20 @@ def main() -> None:
     if args.demo_2048:
         args.bits, args.profile, args.algorithms = "2048", "close_primes", "fermat"
 
-    bit_sizes = [int(b.strip()) for b in args.bits.split(",") if b.strip()]
+    try:
+        bit_sizes = [int(b.strip()) for b in args.bits.split(",") if b.strip()]
+    except ValueError:
+        parser.error(f"--bits must be a comma-separated list of integers, got {args.bits!r}")
+    if not bit_sizes:
+        parser.error("--bits must list at least one bit size")
+    if any(b < 16 for b in bit_sizes):
+        parser.error("--bits must all be >= 16")
+    bit_sizes = sorted(set(bit_sizes))
+    raw_algos = [a.strip() for a in args.algorithms.split(",") if a.strip()]
+    if raw_algos and args.algorithms.strip().lower() != "all":
+        duplicates = sorted({name for name in raw_algos if raw_algos.count(name) > 1})
+        if duplicates:
+            parser.error(f"--algorithms has duplicate names: {', '.join(duplicates)}")
     algo_names = [a.name for a in get_algorithms(args.algorithms)]
     profiles = ["balanced", "close_primes", "smooth"] if args.profile == "all" else [args.profile]
     prep_start = time.perf_counter()
@@ -460,6 +588,15 @@ def main() -> None:
     else:
         cases = generate_suite(bit_sizes=bit_sizes, samples=args.samples, profile=args.profile, seed=args.seed)
     prep_seconds = time.perf_counter() - prep_start
+
+    if args.dry_run:
+        for case in cases:
+            print(f"[{case.profile} | {case.bits:3d}-bit | #{case.sample_index}] n={case.n}")
+        print(
+            f"Dry run: {len(cases)} cases, {len(algo_names)} algorithms, "
+            f"timeout {args.timeout:g}s, preparation {_format_duration(prep_seconds)}"
+        )
+        return
 
     with _report_writer(Path(args.output_dir), args.interactive) as write_report:
         while True:
@@ -514,7 +651,7 @@ def _run_cases(
                             algo.name, algo.category, case, timeout=args.timeout, demo_fixture=timed
                         )
                         res.run_index = run_index
-                        if not args.interactive or res.status != "ok":
+                        if not args.quiet and (not args.interactive or res.status != "ok"):
                             print(
                                 f"[{label}{prof} | {bits:3d}-bit | #{case.sample_index}] "
                                 f"{algo.name:22s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
@@ -534,6 +671,7 @@ def _write_results(
     results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, bytes], None],
 ) -> None:
     json_payload = {
+        "schema_version": JSON_SCHEMA_VERSION,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "preparation_sec": prep_seconds,
         "config": {
@@ -547,6 +685,8 @@ def _write_results(
             "seed": args.seed,
         },
         "environment": {
+            "runner_version": RUNNER_VERSION,
+            "worker_restarts": _WORKER_RESTARTS,
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
@@ -578,7 +718,8 @@ def _write_results(
         md_report += f"\nEinmalige Vorbereitung ({source}) dauerte {_format_duration(prep_seconds)}. "
         md_report += "Die Tabelle zeigt die reine Faktorisierungszeit.\n"
     write_report("summary.md", md_report.encode("utf-8"))
-    print("\n" + md_report)
+    if not args.quiet:
+        print("\n" + md_report)
 
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if step_summary:
