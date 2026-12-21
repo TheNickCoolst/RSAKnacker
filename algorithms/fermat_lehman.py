@@ -30,6 +30,7 @@ class FermatLehmanIdea(Factorizer):
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with Lehman's multiplier search."""
         if n <= 3:
             return None
         if n % 2 == 0:

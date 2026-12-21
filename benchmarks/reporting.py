@@ -1,4 +1,5 @@
 """Report formatting, statistics and output helpers for the benchmark runner."""
+
 from __future__ import annotations
 
 import csv
@@ -19,21 +20,32 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 from algorithms import ALGORITHMS
+from benchmarks.status import (
+    FAILED_STATUSES,
+    STATUS_ERROR,
+    STATUS_FAILED,
+    STATUS_OK,
+    STATUS_TIMEOUT,
+    STATUSES,
+)
 
 RUNNER_VERSION = "1.2.0"
 JSON_SCHEMA_VERSION = 1
 TABLE_DECIMALS = 2
+_SECONDS_PER_YEAR = 31_557_600.0
 
 
 @dataclass
 class CaseResult:
+    """One measured factorization case and its result fields."""
+
     algorithm: str
     category: str
     profile: str
     bits: int
     sample_index: int
     n: str
-    status: str  # "ok", "timeout", "failed", "error"
+    status: str  # one of STATUSES
     elapsed_sec: float
     factors: list[str] | None = None
     error: str | None = None
@@ -66,7 +78,7 @@ def _median(values: list[float]) -> float:
 def _runtime_statistics(results: list[CaseResult]) -> dict[str, dict[str, float | int]]:
     stats: dict[str, dict[str, float | int]] = {}
     for algo in sorted({r.algorithm for r in results}):
-        times = [r.elapsed_sec for r in results if r.algorithm == algo and r.status == "ok"]
+        times = [r.elapsed_sec for r in results if r.algorithm == algo and r.status == STATUS_OK]
         if not times:
             continue
         median = _percentile(times, 50.0)
@@ -77,6 +89,28 @@ def _runtime_statistics(results: list[CaseResult]) -> dict[str, dict[str, float 
             "p95_sec": round(_percentile(times, 95.0), 6),
         }
     return stats
+
+
+def _count_status(results: list[CaseResult], status: str, algorithm: str | None = None) -> int:
+    return sum(
+        1 for result in results if result.status == status and (algorithm is None or result.algorithm == algorithm)
+    )
+
+
+def _count_failed(results: list[CaseResult], algorithm: str | None = None) -> int:
+    return sum(
+        1
+        for result in results
+        if result.status in FAILED_STATUSES and (algorithm is None or result.algorithm == algorithm)
+    )
+
+
+def _subset_results(results: list[CaseResult], profile: str, bits: int, algorithm: str) -> list[CaseResult]:
+    return [
+        result
+        for result in results
+        if result.profile == profile and result.bits == bits and result.algorithm == algorithm
+    ]
 
 
 def _shorten_n(value: str, head: int = 8, tail: int = 8) -> str:
@@ -93,12 +127,19 @@ def _format_table_duration(seconds: float) -> str:
     return f"{seconds:.{TABLE_DECIMALS}f} s"
 
 
+def _log10_years(log2_sec: float) -> float:
+    return (log2_sec * math.log10(2.0)) - math.log10(_SECONDS_PER_YEAR)
+
+
+def _format_log10_years(log10_years: float, decimals: int) -> str:
+    suffix = " (🌌)" if log10_years >= 12 else ""
+    return f"~10^{log10_years:.{decimals}f} yr{suffix}"
+
+
 def _format_table_estimate(log2_sec: float) -> str:
     if log2_sec < 40:
-        return f"{2.0 ** log2_sec:.{TABLE_DECIMALS}f} s"
-    log10_years = (log2_sec * math.log10(2.0)) - math.log10(31_557_600.0)
-    suffix = " (🌌)" if log10_years >= 12 else ""
-    return f"~10^{log10_years:.{TABLE_DECIMALS}f} yr{suffix}"
+        return f"{2.0**log2_sec:.{TABLE_DECIMALS}f} s"
+    return _format_log10_years(_log10_years(log2_sec), TABLE_DECIMALS)
 
 
 def _format_duration(seconds: float) -> str:
@@ -137,18 +178,15 @@ def _fit_log2_linear(xs: list[float], ys_sec: list[float]) -> tuple[float, float
 
 def _format_extrapolated_log2(log2_sec: float) -> str:
     if log2_sec < 40:
-        return _format_duration(2.0 ** log2_sec)
-    log10_years = (log2_sec * math.log10(2.0)) - math.log10(31_557_600.0)
-    if log10_years < 12:
-        return f"~10^{log10_years:.1f} yr"
-    return f"~10^{log10_years:.1f} yr (🌌)"
+        return _format_duration(2.0**log2_sec)
+    return _format_log10_years(_log10_years(log2_sec), 1)
 
 
 def _compare_results(current: list[CaseResult], previous: list[dict]) -> list[dict]:
     def medians(entries: list[dict]) -> dict[tuple[str, str, int], float]:
         buckets: dict[tuple[str, str, int], list[float]] = {}
         for entry in entries:
-            if entry.get("status") != "ok":
+            if entry.get("status") != STATUS_OK:
                 continue
             key = (str(entry.get("algorithm")), str(entry.get("profile")), int(entry.get("bits", 0)))
             buckets.setdefault(key, []).append(float(entry.get("elapsed_sec", 0.0)))
@@ -160,15 +198,19 @@ def _compare_results(current: list[CaseResult], previous: list[dict]) -> list[di
     for key in sorted(set(current_map) | set(previous_map)):
         cur = current_map.get(key)
         prev = previous_map.get(key)
-        rows.append({
-            "algorithm": key[0],
-            "profile": key[1],
-            "bits": key[2],
-            "previous_sec": round(prev, 6) if prev is not None else None,
-            "current_sec": round(cur, 6) if cur is not None else None,
-            "delta_sec": round(cur - prev, 6) if cur is not None and prev is not None else None,
-            "factor": round(cur / prev, 6) if cur is not None and prev is not None and prev > 0 else None,
-        })
+        delta = round(cur - prev, 6) if cur is not None and prev is not None else None
+        factor = round(cur / prev, 6) if cur is not None and prev is not None and prev > 0 else None
+        rows.append(
+            {
+                "algorithm": key[0],
+                "profile": key[1],
+                "bits": key[2],
+                "previous_sec": round(prev, 6) if prev is not None else None,
+                "current_sec": round(cur, 6) if cur is not None else None,
+                "delta_sec": delta,
+                "factor": factor,
+            }
+        )
     return rows
 
 
@@ -194,7 +236,10 @@ _REPORT_STRINGS: dict[str, tuple[str, str]] = {
     "curve": ("## 📈 Fastest Runtime Curve (`{profile}`)", "## 📈 Fastest Runtime Curve (`{profile}`)"),
     "curve_title": ("Fastest Factorization Time (ms) — {profile}", "Fastest Factorization Time (ms) — {profile}"),
     "y_axis_time": ("Time (ms)", "Time (ms)"),
-    "scaling": ("## 🔮 Scaling & RSA-2048 Extrapolation (`{profile}`)", "## 🔮 Scaling & RSA-2048 Extrapolation (`{profile}`)"),
+    "scaling": (
+        "## 🔮 Scaling & RSA-2048 Extrapolation (`{profile}`)",
+        "## 🔮 Scaling & RSA-2048 Extrapolation (`{profile}`)",
+    ),
     "extrapolation_note": (
         "*Log-lineare Modellrechnung für das Testprofil. Daraus lässt sich keine verlässliche Laufzeit für RSA-2048 ableiten.*",
         "*Log-linear model for the test profile. It does not give a reliable runtime for RSA-2048.*",
@@ -235,7 +280,7 @@ def build_markdown_report(
 ) -> str:
     """Build the Markdown summary with status counts, leaderboard, tables and curve."""
     text = _report_text(lang)
-    status_counts = dict.fromkeys(("ok", "timeout", "failed", "error"), 0)
+    status_counts = dict.fromkeys(STATUSES, 0)
     for result in results:
         status_counts[result.status] = status_counts.get(result.status, 0) + 1
 
@@ -247,8 +292,9 @@ def build_markdown_report(
         f"- **Config:** {f'Preset=`{preset}` | ' if preset else ''}"
         f"{f'Parallel=`{jobs} workers` (timings may be distorted) | ' if parallel else ''}"
         f"Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
-        f"- **Runner:** {RUNNER_VERSION} | **Status:** {status_counts['ok']} ok, {status_counts['timeout']} timeout, "
-        f"{status_counts['failed']} failed, {status_counts['error']} error",
+        f"- **Runner:** {RUNNER_VERSION} | **Status:** {status_counts[STATUS_OK]} ok, "
+        f"{status_counts[STATUS_TIMEOUT]} timeout, {status_counts[STATUS_FAILED]} failed, "
+        f"{status_counts[STATUS_ERROR]} error",
         "",
         text["legend"],
         "",
@@ -261,11 +307,11 @@ def build_markdown_report(
     for prof in profiles:
         for algo in algo_names:
             for bits in bit_sizes:
-                subset = [r for r in results if r.profile == prof and r.bits == bits and r.algorithm == algo]
-                if subset and all(r.status == "ok" for r in subset):
+                subset = _subset_results(results, prof, bits, algo)
+                if subset and all(r.status == STATUS_OK for r in subset):
                     avg_map[(prof, algo, bits)] = _median([r.elapsed_sec for r in subset])
 
-    failed_cases = [r for r in results if r.status in ("failed", "error")]
+    failed_cases = [r for r in results if r.status in FAILED_STATUSES]
     if failed_cases:
         lines.append(text["failed_cases"])
         lines.append("")
@@ -282,17 +328,17 @@ def build_markdown_report(
     lines.append(text["leaderboard"])
     lines.append("")
     lines.append(
-        "| Rank | Algorithm | Type | Max Bits Factored (test data) | Wins | Timeouts "
-        "| Avg Speedup vs `pollard_rho` |"
+        "| Rank | Algorithm | Type | Max Bits Factored (test data) | Wins | Timeouts | Avg Speedup vs `pollard_rho` |"
     )
     lines.append("|---|---|---|---|---|---|---|")
 
+    timeout_counts = {algo: _count_status(results, STATUS_TIMEOUT, algo) for algo in algo_names}
     algo_stats = []
     for algo in algo_names:
         cat = ALGORITHMS[algo].category
         solved_bits = [b for (p, a, b) in avg_map if a == algo]
         max_bits = max(solved_bits) if solved_bits else 0
-        timeouts_count = sum(1 for r in results if r.algorithm == algo and r.status == "timeout")
+        timeouts_count = timeout_counts[algo]
 
         wins = 0
         speedups: list[float] = []
@@ -319,9 +365,7 @@ def build_markdown_report(
         badge = "🧪 IDEA" if cat == "idea" else "📏 BASE"
         sp_str = f"**{speedup:.{TABLE_DECIMALS}f}×**" if speedup > 0 else "—"
         mb_str = f"**{max_bits}-bit**" if max_bits > 0 else "—"
-        lines.append(
-            f"| #{rank} | `{algo}` | {badge} | {mb_str} | {wins} | {timeouts_count} | {sp_str} |"
-        )
+        lines.append(f"| #{rank} | `{algo}` | {badge} | {mb_str} | {wins} | {timeouts_count} | {sp_str} |")
 
     lines.append("")
 
@@ -342,25 +386,23 @@ def build_markdown_report(
             )
         lines.append("")
 
-    timeout_counts = {
-        algo: sum(1 for r in results if r.algorithm == algo and r.status == "timeout")
-        for algo in algo_names
-    }
     if any(timeout_counts.values()):
         labels = ", ".join(f'"{algo}"' for algo in algo_names)
         bars = ", ".join(str(timeout_counts[algo]) for algo in algo_names)
-        lines.extend([
-            text["timeout_counts"],
-            "",
-            "```mermaid",
-            "xychart-beta",
-            '    title "Timeout Counts per Algorithm"',
-            f"    x-axis [{labels}]",
-            '    y-axis "Timeouts"',
-            f"    bar [{bars}]",
-            "```",
-            "",
-        ])
+        lines.extend(
+            [
+                text["timeout_counts"],
+                "",
+                "```mermaid",
+                "xychart-beta",
+                '    title "Timeout Counts per Algorithm"',
+                f"    x-axis [{labels}]",
+                '    y-axis "Timeouts"',
+                f"    bar [{bars}]",
+                "```",
+                "",
+            ]
+        )
 
     if comparison is not None:
         lines.extend([text["comparison"], ""])
@@ -398,10 +440,10 @@ def build_markdown_report(
             best_time = float("inf")
 
             for algo in algo_names:
-                subset = [r for r in results if r.profile == prof and r.bits == bits and r.algorithm == algo]
-                ok_runs = [r for r in subset if r.status == "ok"]
-                timeouts = [r for r in subset if r.status == "timeout"]
-                failed_runs = [r for r in subset if r.status in ("failed", "error")]
+                subset = _subset_results(results, prof, bits, algo)
+                ok_runs = [r for r in subset if r.status == STATUS_OK]
+                timeouts = [r for r in subset if r.status == STATUS_TIMEOUT]
+                failed_runs = [r for r in subset if r.status in FAILED_STATUSES]
 
                 if ok_runs and not timeouts and not failed_runs:
                     median_t = _median([r.elapsed_sec for r in ok_runs])
@@ -416,14 +458,10 @@ def build_markdown_report(
                         counts.append(f"{len(timeouts)} timeout")
                     if failed_runs:
                         counts.append(f"{len(failed_runs)} failed/error")
-                    row_cells.append(
-                        f"⚠️ {_format_table_duration(median_t)} ({', '.join(counts)})"
-                    )
+                    row_cells.append(f"⚠️ {_format_table_duration(median_t)} ({', '.join(counts)})")
                 elif timeouts:
                     extra = f", {len(failed_runs)} failed/error" if failed_runs else ""
-                    row_cells.append(
-                        f"⏱️ >{timeout:.{TABLE_DECIMALS}f}s ({len(timeouts)} timeout{extra})"
-                    )
+                    row_cells.append(f"⏱️ >{timeout:.{TABLE_DECIMALS}f}s ({len(timeouts)} timeout{extra})")
                 else:
                     row_cells.append("❌ err")
 
@@ -468,7 +506,9 @@ def build_markdown_report(
     lines.append("")
     lines.append(text["extrapolation_note"])
     lines.append("")
-    lines.append("| Algorithm | Growth / +8 Bits | Est. RSA-128 | Est. RSA-256 | Est. RSA-512 | Est. RSA-1024 | Est. RSA-2048 |")
+    lines.append(
+        "| Algorithm | Growth / +8 Bits | Est. RSA-128 | Est. RSA-256 | Est. RSA-512 | Est. RSA-1024 | Est. RSA-2048 |"
+    )
     lines.append("|---|---|---|---|---|---|---|")
 
     for algo in algo_names:
@@ -482,41 +522,52 @@ def build_markdown_report(
         slope = max(slope, 0.05)
         growth_8 = 2.0 ** (slope * 8.0)
         ests = [_format_table_estimate(slope * target + intercept) for target in (128, 256, 512, 1024, 2048)]
-        lines.append(
-            f"| `{algo}` | **{growth_8:.{TABLE_DECIMALS}f}×** | " + " | ".join(ests) + " |"
-        )
+        lines.append(f"| `{algo}` | **{growth_8:.{TABLE_DECIMALS}f}×** | " + " | ".join(ests) + " |")
 
     lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 
 def build_csv(results: list[CaseResult]) -> str:
+    """Serialize case results as CSV with a fixed column order."""
     buffer = io.StringIO()
     fields = [
-        "algorithm", "category", "profile", "bits", "sample_index", "run_index",
-        "n", "status", "elapsed_sec", "peak_rss_kb", "factors", "error",
+        "algorithm",
+        "category",
+        "profile",
+        "bits",
+        "sample_index",
+        "run_index",
+        "n",
+        "status",
+        "elapsed_sec",
+        "peak_rss_kb",
+        "factors",
+        "error",
     ]
     writer = csv.DictWriter(buffer, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     for result in results:
-        writer.writerow({
-            "algorithm": result.algorithm,
-            "category": result.category,
-            "profile": result.profile,
-            "bits": result.bits,
-            "sample_index": result.sample_index,
-            "run_index": result.run_index,
-            "n": result.n,
-            "status": result.status,
-            "elapsed_sec": result.elapsed_sec,
-            "peak_rss_kb": result.peak_rss_kb if result.peak_rss_kb is not None else "",
-            "factors": "*".join(result.factors) if result.factors else "",
-            "error": result.error or "",
-        })
+        writer.writerow(
+            {
+                "algorithm": result.algorithm,
+                "category": result.category,
+                "profile": result.profile,
+                "bits": result.bits,
+                "sample_index": result.sample_index,
+                "run_index": result.run_index,
+                "n": result.n,
+                "status": result.status,
+                "elapsed_sec": result.elapsed_sec,
+                "peak_rss_kb": result.peak_rss_kb if result.peak_rss_kb is not None else "",
+                "factors": "*".join(result.factors) if result.factors else "",
+                "error": result.error or "",
+            }
+        )
     return buffer.getvalue()
 
 
-_COLOR_CODES = {"ok": "32", "timeout": "33", "failed": "31", "error": "31"}
+_COLOR_CODES = {STATUS_OK: "32", STATUS_TIMEOUT: "33", STATUS_FAILED: "31", STATUS_ERROR: "31"}
 
 
 def _color_enabled(mode: str) -> bool:

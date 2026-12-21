@@ -60,22 +60,33 @@ def test_existing_repo_has_no_long_function_findings() -> None:
         assert slop_guard.check_long_functions(rel, text) == [], rel
 
 
-@pytest.mark.parametrize("path,name", [
-    ("benchmarks/reporting.py", "build_markdown_report"),
-    ("benchmarks/runner.py", "main"),
-])
+@pytest.mark.parametrize(
+    "path,name",
+    [
+        ("benchmarks/reporting.py", "build_markdown_report"),
+        ("benchmarks/runner.py", "main"),
+    ],
+)
 def test_known_runner_exceptions_are_documented(path: str, name: str) -> None:
     assert (path, name) in slop_guard.LONG_FUNCTION_EXCEPTIONS
 
 
-def test_json_output_reports_errors_warnings_and_findings(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_json_output_reports_errors_warnings_and_findings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     demo = tmp_path / "demo.py"
-    demo.write_text("# TODO later\ntry:\n    pass\nexcept:\n    pass\n", encoding="utf-8")  # slop-ignore: test fixture marker
-    code = slop_guard.main([
-        "--root", str(tmp_path), "--files", "demo.py", "--json", "--no-workflows",
-    ])
+    demo.write_text(
+        "# TODO later\ntry:\n    pass\nexcept:\n    pass\n",  # slop-ignore: test fixture marker
+        encoding="utf-8",
+    )
+    code = slop_guard.main(
+        [
+            "--root",
+            str(tmp_path),
+            "--files",
+            "demo.py",
+            "--json",
+            "--no-workflows",
+        ]
+    )
     payload = json.loads(capsys.readouterr().out)
     assert code == 1
     assert payload["schema_version"] == 1
@@ -86,16 +97,25 @@ def test_json_output_reports_errors_warnings_and_findings(
     assert all(item["file"] == "demo.py" for item in payload["findings"])
 
 
-def test_json_output_ok_when_clean(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_json_output_ok_when_clean(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     clean = tmp_path / "clean.py"
     clean.write_text("x = 1\n", encoding="utf-8")
-    code = slop_guard.main([
-        "--root", str(tmp_path), "--files", "clean.py", "--json", "--no-workflows",
-    ])
+    code = slop_guard.main(
+        [
+            "--root",
+            str(tmp_path),
+            "--files",
+            "clean.py",
+            "--json",
+            "--no-workflows",
+        ]
+    )
     payload = json.loads(capsys.readouterr().out)
     assert code == 0
     assert payload == {
-        "schema_version": 1, "ok": True, "errors": 0, "warnings": 0, "findings": [],
+        "schema_version": 1,
+        "ok": True,
+        "errors": 0,
+        "warnings": 0,
+        "findings": [],
     }

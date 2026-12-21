@@ -6,11 +6,14 @@ from algorithms.base import Factorizer
 
 
 class FermatFactorizer(Factorizer):
+    """Baseline Fermat factorization for close prime factors."""
+
     name = "fermat"
     description = "Fermat's factorization method (very fast when p and q are close)."
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n by searching for a square difference near sqrt(n)."""
         if n <= 3:
             return None
         if n % 2 == 0:

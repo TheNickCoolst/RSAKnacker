@@ -18,6 +18,7 @@ def _clean_runner_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def make_semiprime() -> Callable[..., RSACase]:
     """Factory for deterministic RSA semiprimes used across test modules."""
+
     def factory(bits: int = 32, profile: str = "balanced", seed: int = 42) -> RSACase:
         return generate_semiprime(bits=bits, rng=random.Random(seed), profile=profile)
 

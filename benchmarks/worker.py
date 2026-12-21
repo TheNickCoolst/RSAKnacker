@@ -1,4 +1,5 @@
 """Isolated worker execution helpers for the benchmark runner."""
+
 from __future__ import annotations
 
 import itertools
@@ -26,6 +27,7 @@ from algorithms import ALGORITHMS, get_algorithms
 from algorithms.base import verify_factors
 from algorithms.cpp_factorizers import preload_native_library
 from benchmarks.reporting import _decimal
+from benchmarks.status import STATUS_ERROR, STATUS_FAILED, STATUS_OK, STATUS_TIMEOUT
 
 _Outcome = tuple[str, float, list[str] | None, str | None, int | None]
 _TASK_IDS = itertools.count(1)
@@ -45,9 +47,7 @@ def _cpu_info() -> dict[str, object]:
     if sys.platform == "darwin":
         for key, target in (("machdep.cpu.brand_string", "model"), ("hw.physicalcpu", "physical")):
             try:
-                out = subprocess.run(
-                    ["sysctl", "-n", key], capture_output=True, text=True, timeout=1, check=False
-                )
+                out = subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, timeout=1, check=False)
                 value = out.stdout.strip()
                 if out.returncode == 0 and value:
                     if target == "model":
@@ -84,8 +84,8 @@ def _measure(algo_name: str, n: int) -> _Outcome:
     elapsed = time.perf_counter() - t0
     peak = _peak_rss_kb()
     if res is None or not verify_factors(n, res):
-        return "failed", elapsed, None, f"Invalid result: {res}", peak
-    return "ok", elapsed, [_decimal(p) for p in sorted(res)], None, peak
+        return STATUS_FAILED, elapsed, None, f"Invalid result: {res}", peak
+    return STATUS_OK, elapsed, [_decimal(p) for p in sorted(res)], None, peak
 
 
 def _next_task_id() -> int:
@@ -113,14 +113,17 @@ def _apply_worker_limits(memory_limit_mb: int | None, cpu_limit_sec: int | None)
 
 
 def format_worker_error(exc: Exception, traceback_enabled: bool = False) -> str:
+    """Format a worker exception as a short message or full traceback."""
     if traceback_enabled:
         return "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     return f"{type(exc).__name__}: {exc}"
 
 
 def _worker_loop(
-    tasks: mp.Queue, results: mp.Queue,
-    memory_limit_mb: int | None = None, cpu_limit_sec: int | None = None,
+    tasks: mp.Queue,
+    results: mp.Queue,
+    memory_limit_mb: int | None = None,
+    cpu_limit_sec: int | None = None,
     traceback_enabled: bool = False,
 ) -> None:
     # One long-lived process handles all cases, so Python is not restarted per case.
@@ -144,7 +147,7 @@ def _worker_loop(
             try:
                 outcome = _measure(algo_name, n)
             except Exception as exc:
-                results.put((task_id, "error", 0.0, None, format_worker_error(exc, traceback_enabled), None))
+                results.put((task_id, STATUS_ERROR, 0.0, None, format_worker_error(exc, traceback_enabled), None))
                 continue
             results.put((task_id, *outcome))
     except _WorkerStop:
@@ -159,7 +162,8 @@ def _demo_expired(signum, frame):
 def _demo_timer(enabled: bool):
     # Install the handler once per series, but arm it separately for each input.
     if not (
-        enabled and hasattr(signal, "setitimer")
+        enabled
+        and hasattr(signal, "setitimer")
         and threading.current_thread() is threading.main_thread()
         and signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
         and signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
@@ -179,9 +183,9 @@ def _run_demo_fixture(n: int, timeout: float, traceback_enabled: bool = False) -
         signal.setitimer(signal.ITIMER_REAL, timeout)
         return _measure("fermat", n)
     except TimeoutError:
-        return "timeout", timeout, None, None, _peak_rss_kb()
+        return STATUS_TIMEOUT, timeout, None, None, _peak_rss_kb()
     except Exception as exc:
-        return "error", 0.0, None, format_worker_error(exc, traceback_enabled), None
+        return STATUS_ERROR, 0.0, None, format_worker_error(exc, traceback_enabled), None
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
 

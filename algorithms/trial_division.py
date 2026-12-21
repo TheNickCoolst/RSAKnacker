@@ -35,7 +35,6 @@ WHEEL_PRIMES_510510 = (2, 3, 5, 7, 11, 13, 17)
 WHEEL_PRIMES_9699690 = (2, 3, 5, 7, 11, 13, 17, 19)
 WHEEL_PRIMES = WHEEL_PRIMES_510510
 WHEEL_SIZE = 510510  # 2*3*5*7*11*13*17
-WHEEL_MODULUS = WHEEL_SIZE
 
 
 def _build_wheel(primes: tuple[int, ...]) -> tuple[int, tuple[int, ...], int]:
@@ -64,6 +63,8 @@ _WHEEL_FIRST, _WHEEL_STEPS, _WHEEL_MODULUS = _build_wheel(WHEEL_PRIMES)
 
 
 class TrialDivisionFactorizer(Factorizer):
+    """Baseline trial division using a primorial wheel and step table."""
+
     name = "trial_division"
     description = "Wheel-510510 trial division up to sqrt(n)."
     category = "baseline"
@@ -78,6 +79,7 @@ class TrialDivisionFactorizer(Factorizer):
             self._first, self._steps, self._modulus = _build_wheel(self.wheel_primes)
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n by trial division with the configured wheel."""
         if n <= 3:
             return None
         for p in self.wheel_primes:

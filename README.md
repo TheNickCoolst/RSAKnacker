@@ -104,6 +104,7 @@ Tests, Lint, Typprüfung, Benchmark und Slop-Guard über das Makefile:
 ```bash
 make install-dev
 make test
+make format
 make lint
 make typecheck
 make bench
@@ -116,10 +117,13 @@ make hooks
 Die Regeln stehen in `pyproject.toml`:
 
 ```bash
+python3 -m ruff format .
 python3 -m ruff check .
+python3 -m ruff format --check .
 python3 -m mypy
 ```
 
+- `make format` formatiert alle Python-Dateien mit `ruff format`. `make lint` prüft zusätzlich mit `ruff format --check .`, ob die Formatierung eingehalten ist; die CI macht dieselbe Prüfung.
 - `ruff` prüft `E`, `F`, `I`, `UP`, `B`, `SIM`, `C4` und `RUF`. Zeilenlänge (`E501`) und deutsche Typografie (`RUF001`–`RUF003`) sind bewusst ausgeklammert; `algorithms/__init__.py` darf wegen der Importzeitmessung `E402` auslösen.
 - `mypy` prüft `algorithms/`, `benchmarks/`, `tests/` und `.github/scripts/slop_guard.py` mit `check_untyped_defs`, `warn_unused_ignores` und `no_implicit_optional`. Für die optionale Bibliothek `orjson` fehlt eine Stub-Datei; sie ist in `pyproject.toml` als optionales Modul eingetragen.
 
@@ -169,9 +173,10 @@ Der Guard prüft geänderte Zeilen, explizite Dateien oder alle Dateien. Fehler 
 - `benchmarks/runner.py`: CLI, Ablaufsteuerung, isolierter Arbeitsprozess mit Queue und Neustart; re-exportiert die alten Symbole für Tests.
 - `benchmarks/worker.py`: Worker-Schleife, Zeitlimits, Demo-Timer, Messung und Fehlerformatierung.
 - `benchmarks/reporting.py`: Statistik, Formatierung, CSV/JSON-Hilfen, Farbausgabe und Markdown-Report.
+- `benchmarks/status.py`: gemeinsame Status-Konstanten (`ok`, `timeout`, `failed`, `error`).
 - `benchmarks/compare_runs.py`: lokaler Vergleich zweier `latest.json`-Läufe mit Speedup- und Status-Diff.
 - `tests/`: Unit- und Eigenschaftstests; `tests/conftest.py` enthält gemeinsame Fixtures.
-- `Makefile`: Ziele `install`, `install-dev`, `test`, `lint`, `typecheck`, `bench`, `guard` und `hooks` für lokale Abläufe.
+- `Makefile`: Ziele `install`, `install-dev`, `test`, `format`, `lint`, `typecheck`, `bench`, `guard` und `hooks` für lokale Abläufe.
 - `pyproject.toml`: Regeln für `ruff` und `mypy`.
 - `scripts/install_hooks.sh`: installiert den lokalen Slop-Guard-Pre-Commit-Hook.
 - `.github/workflows/`: minimal berechtigte Workflows (`contents: read`, gezielte Schreibrechte nur für Auto-Merge und CodeQL).
@@ -308,6 +313,7 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `benchmarks/runner.py`: CLI, Ablaufsteuerung, Worker-Prozess, JSON- und Markdown-Ausgabe.
 - `benchmarks/worker.py`: Worker-Schleife, Messung, Limits und Demo-Timer.
 - `benchmarks/reporting.py`: Statistik, Formatierung und Berichte.
+- `benchmarks/status.py`: gemeinsame Status-Konstanten für Runner, Worker und Vergleich.
 - `benchmarks/dataset.py`: Testfall-Erzeugung und Primzahltest.
 - `benchmarks/compare_runs.py`: Vergleich zweier Benchmark-JSON-Läufe.
 - `benchmarks/demo_2048.txt`: gespeicherte 2048-Bit-Testzahlen.
@@ -316,7 +322,7 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `tests/`: Unit-Tests.
 - `requirements.txt`: gepinnte Laufzeitabhängigkeit (`orjson`).
 - `requirements-dev.txt`: gepinnte Entwicklungsabhängigkeiten (`pytest`, `ruff`, `mypy` und `requirements.txt`).
-- `Makefile`: Ziele `install`, `install-dev`, `test`, `lint`, `typecheck`, `bench`, `guard`, `hooks`.
+- `Makefile`: Ziele `install`, `install-dev`, `test`, `format`, `lint`, `typecheck`, `bench`, `guard`, `hooks`.
 - `pyproject.toml`: Regeln für `ruff` und `mypy`.
 - `scripts/install_hooks.sh`: installiert den lokalen Slop-Guard-Pre-Commit-Hook.
 - `CHANGELOG.md`: knappe Änderungsübersicht nach PRs.

@@ -74,7 +74,12 @@ def test_compare_runs_median_speedup_delta_and_status_diff() -> None:
     assert only_current["status_changed"] is True
     assert only_current["previous_statuses"] == {}
     assert summarize(rows.values()) == {
-        "keys": 4, "comparable": 1, "faster": 1, "slower": 0, "equal": 0, "status_changes": 2,
+        "keys": 4,
+        "comparable": 1,
+        "faster": 1,
+        "slower": 0,
+        "equal": 0,
+        "status_changes": 2,
     }
 
 
@@ -100,13 +105,13 @@ def test_load_run_validation(tmp_path: Path) -> None:
         load_run(bad_elapsed)
 
 
-def test_build_report_format_table_and_json_cli(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_build_report_format_table_and_json_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     previous_path = tmp_path / "old.json"
     current_path = tmp_path / "new.json"
     previous_path.write_text(
-        json.dumps(_run(_row("fermat", "balanced", 32, "ok", 10.0), _row("pollard_rho", "balanced", 32, "timeout", 5.0))),
+        json.dumps(
+            _run(_row("fermat", "balanced", 32, "ok", 10.0), _row("pollard_rho", "balanced", 32, "timeout", 5.0))
+        ),
         encoding="utf-8",
     )
     current_path.write_text(

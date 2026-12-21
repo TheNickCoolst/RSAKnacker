@@ -16,6 +16,7 @@ Known failure causes (returns ``None``):
 
 Bounds: ``2000, 15000, 60000``; seeds: ``3, 5, 7, 11, 13, 17``.
 """
+
 from __future__ import annotations
 
 import math
@@ -68,11 +69,14 @@ def _williams_stage(n: int, seed: int, bound: int, primes: list[int]) -> int | N
 
 
 class WilliamsPPlusOneFactorizer(Factorizer):
+    """Baseline Williams p+1 factorization with multiple Lucas seeds."""
+
     name = "williams_p1"
     description = "Williams' p+1 factorization using multiple Lucas seeds (exploits smooth p+1)."
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with Williams' p+1 method across bounds and seeds."""
         if n <= 3:
             return None
         if n % 2 == 0:

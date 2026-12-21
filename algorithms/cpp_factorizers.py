@@ -90,6 +90,7 @@ def _load_shared_lib() -> ctypes.CDLL | None:
 
 
 def preload_native_library() -> float | None:
+    """Load the native C++ library once and return the load duration in seconds."""
     global _NATIVE_PRELOADED, _NATIVE_LOAD_SEC, _NATIVE_LOAD_ERROR
     if _NATIVE_PRELOADED:
         return _NATIVE_LOAD_SEC
@@ -105,6 +106,7 @@ def preload_native_library() -> float | None:
 
 
 def native_status() -> dict[str, object]:
+    """Return version, fingerprint, mode, load time and error of the native library."""
     fingerprint = None
     target = _SO_PATH if _SO_PATH.exists() else _SRC_PATH
     if target.exists():
@@ -154,108 +156,146 @@ def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:
 
 
 class CppPollardRhoFactorizer(Factorizer):
+    """Native C++20 CIOS Montgomery Pollard-Rho baseline."""
+
     name = "cpp_pollard_rho"
     description = "Native C++20 64/128/256-bit CIOS Montgomery Brent Pollard-Rho via zero-overhead ctypes."
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native Pollard-Rho engine."""
         return _run_native("rho", n)
 
 
 class CppTrialDivisionIdea(Factorizer):
+    """Native C++20 trial-division idea up to sqrt(n)."""
+
     name = "idea_cpp_trial_division"
     description = "Native C++20 trial division up to sqrt(n) for <=123-bit inputs (idea, not a baseline)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with native trial division."""
         return _run_native("trial", n)
 
 
 class CppParallelRhoIdea(Factorizer):
+    """Native C++20 multi-core parallel Rho and Fermat probe idea."""
+
     name = "idea_cpp_parallel_rho"
     description = "Native C++20 Multi-Core 64/128/256-bit Montgomery Pollard-Rho + Bitmask-Fermat probe."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native parallel Pollard-Rho idea."""
         return _run_native("parallel", n)
 
 
 class CppIlpRhoIdea(Factorizer):
+    """Native C++20 4-way superscalar ILP Rho idea."""
+
     name = "idea_cpp_ilp_rho"
     description = "Native C++20 4-Way Superscalar ILP Multi-Core Montgomery Pollard-Rho (16 parallel streams)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native 4-way ILP Rho idea."""
         return _run_native("ilp_rho", n)
 
 
 class CppSqufofIdea(Factorizer):
+    """Native C++20 Shanks SQUFOF idea."""
+
     name = "idea_cpp_squfof"
     description = "Native C++20 Shanks SQUFOF (32-bit L1-cache + 99.2% QR bitmask square filter)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native SQUFOF idea."""
         return _run_native("squfof", n)
 
 
 class CppHartIdea(Factorizer):
+    """Native C++20 Hart one-line factorizer idea."""
+
     name = "idea_cpp_hart"
     description = "Native C++20 Hart's One-Line Factorizer with 99.2% QR bitmask square filter."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native Hart one-line factorizer."""
         return _run_native("hart", n)
 
 
 class CppPm1Idea(Factorizer):
+    """Native C++20 CIOS Montgomery Pollard p-1 idea."""
+
     name = "idea_cpp_pm1"
     description = "Native C++20 64/128/256-bit CIOS Montgomery Pollard p-1 (cracks up to 250-bit smooth RSA)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native Pollard p-1 idea."""
         return _run_native("pm1", n)
 
 
 class CppQuadraticSieveIdea(Factorizer):
+    """Native C++20 single-polynomial quadratic sieve idea."""
+
     name = "idea_cpp_qs"
     description = "Native C++20 Multi-Core 1-LP Single-Polynomial Quadratic Sieve + Zero-UB SWAR 0x80 scan."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native single-polynomial QS idea."""
         return _run_native("qs", n)
 
 
 class CppMpqsIdea(Factorizer):
+    """Native C++20 multi-polynomial quadratic sieve idea."""
+
     name = "idea_cpp_mpqs"
     description = "Native C++20 Multi-Core 1-LP MPQS + Knuth-Schroeppel + Zero-UB SWAR 0x80 scan."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native MPQS idea."""
         return _run_native("mpqs", n)
 
 
 class CppSiqsIdea(Factorizer):
+    """Native C++20 self-initializing quadratic sieve idea."""
+
     name = "idea_cpp_siqs"
     description = "Native C++20 Multi-Core 1-LP SIQS (Gray-Code + Barrett u64 trial div + lock-free batching)."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native SIQS idea."""
         return _run_native("siqs", n)
 
 
 class CppEcmIdea(Factorizer):
+    """Native C++20 CIOS Montgomery ECM idea."""
+
     name = "idea_cpp_ecm"
     description = "Native C++20 Multi-Core 64/128/256-bit CIOS Montgomery Elliptic Curve Method."
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native ECM idea."""
         return _run_native("ecm", n)
 
 
 class CppUberHybridIdea(Factorizer):
+    """Native C++20 multi-core race of several factorization ideas."""
+
     name = "idea_cpp_uber_hybrid"
-    description = "Native C++20 Multi-Core Race (up to 250-bit): Bitmask-Fermat + SQUFOF + SIQS + 4-Way ILP Rho + Mont256 ECM."
+    description = (
+        "Native C++20 Multi-Core Race (up to 250-bit): Bitmask-Fermat + SQUFOF + SIQS + 4-Way ILP Rho + Mont256 ECM."
+    )
     category = "idea"
 
     def factor(self, n: int) -> tuple[int, int] | None:
+        """Factor n with the native multi-engine hybrid race."""
         return _run_native("uber", n)

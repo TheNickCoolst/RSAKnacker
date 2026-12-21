@@ -4,6 +4,7 @@ Aggregates ok timings per (algorithm, profile, bits) as medians, reports the
 speedup (previous / current), timing delta and status-count changes. A speedup
 above 1.0 means the current run is faster.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -12,6 +13,8 @@ from collections.abc import Iterable
 from pathlib import Path
 from statistics import median
 from typing import Any
+
+from benchmarks.status import STATUS_OK
 
 
 def load_run(path: Path | str) -> dict[str, Any]:
@@ -43,7 +46,7 @@ def _aggregate(payload: dict[str, Any]) -> dict[tuple[str, str, int], dict[str, 
         entry = buckets.setdefault(key, {"statuses": {}, "times": []})
         status = row["status"]
         entry["statuses"][status] = entry["statuses"].get(status, 0) + 1
-        if status == "ok":
+        if status == STATUS_OK:
             entry["times"].append(float(row["elapsed_sec"]))
     result: dict[tuple[str, str, int], dict[str, Any]] = {}
     for key, entry in buckets.items():
@@ -55,33 +58,43 @@ def _aggregate(payload: dict[str, Any]) -> dict[tuple[str, str, int], dict[str, 
     return result
 
 
+def _timing_change(old_median: float | None, new_median: float | None) -> tuple[float | None, float | None]:
+    if old_median is None or new_median is None or new_median <= 0:
+        return None, None
+    return round(new_median - old_median, 6), round(old_median / new_median, 6)
+
+
 def compare_runs(previous: dict[str, Any], current: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one comparison row per (algorithm, profile, bits) key."""
     before = _aggregate(previous)
     after = _aggregate(current)
+    empty: dict[str, Any] = {"median_sec": None, "statuses": {}}
     rows: list[dict[str, Any]] = []
     for key in sorted(set(before) | set(after)):
-        old = before.get(key, {"median_sec": None, "statuses": {}})
-        new = after.get(key, {"median_sec": None, "statuses": {}})
+        old = before.get(key, empty)
+        new = after.get(key, empty)
         old_median = old["median_sec"]
         new_median = new["median_sec"]
-        comparable = old_median is not None and new_median is not None and new_median > 0
-        rows.append({
-            "algorithm": key[0],
-            "profile": key[1],
-            "bits": key[2],
-            "previous_median_sec": old_median,
-            "current_median_sec": new_median,
-            "delta_sec": round(new_median - old_median, 6) if comparable else None,
-            "speedup": round(old_median / new_median, 6) if comparable else None,
-            "previous_statuses": old["statuses"],
-            "current_statuses": new["statuses"],
-            "status_changed": old["statuses"] != new["statuses"],
-        })
+        delta, speedup = _timing_change(old_median, new_median)
+        rows.append(
+            {
+                "algorithm": key[0],
+                "profile": key[1],
+                "bits": key[2],
+                "previous_median_sec": old_median,
+                "current_median_sec": new_median,
+                "delta_sec": delta,
+                "speedup": speedup,
+                "previous_statuses": old["statuses"],
+                "current_statuses": new["statuses"],
+                "status_changed": old["statuses"] != new["statuses"],
+            }
+        )
     return rows
 
 
 def summarize(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Count keys, comparable speedups and status changes for comparison rows."""
     rows = list(rows)
     speedups = [row["speedup"] for row in rows if row["speedup"] is not None]
     return {
@@ -95,6 +108,7 @@ def summarize(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
 
 
 def build_report(previous_path: Path | str, current_path: Path | str) -> dict[str, Any]:
+    """Load two runs and return the full comparison report payload."""
     previous = load_run(previous_path)
     current = load_run(current_path)
     rows = compare_runs(previous, current)
@@ -112,7 +126,12 @@ def _status_text(statuses: dict[str, int]) -> str:
     return ", ".join(f"{status}×{count}" for status, count in statuses.items())
 
 
+def _format_optional(value: float | None, spec: str, suffix: str = "") -> str:
+    return f"{value:{spec}}{suffix}" if value is not None else "—"
+
+
 def format_table(report: dict[str, Any]) -> str:
+    """Format a comparison report as a plain-text table."""
     summary = report["summary"]
     lines = [
         f"Vergleich: alt={report['previous']} -> neu={report['current']}",
@@ -130,15 +149,12 @@ def format_table(report: dict[str, Any]) -> str:
         new = row["current_median_sec"]
         speedup = row["speedup"]
         delta = row["delta_sec"]
-        old_text = f"{old:.2f}" if old is not None else "—"
-        new_text = f"{new:.2f}" if new is not None else "—"
-        speedup_text = f"{speedup:.2f}×" if speedup is not None else "—"
-        delta_text = f"{delta:+.2f}" if delta is not None else "—"
+        old_text = _format_optional(old, ".2f")
+        new_text = _format_optional(new, ".2f")
+        speedup_text = _format_optional(speedup, ".2f", "×")
+        delta_text = _format_optional(delta, "+.2f")
         marker = " *" if row["status_changed"] else ""
-        status_text = (
-            f"{_status_text(row['previous_statuses'])} -> "
-            f"{_status_text(row['current_statuses'])}{marker}"
-        )
+        status_text = f"{_status_text(row['previous_statuses'])} -> {_status_text(row['current_statuses'])}{marker}"
         lines.append(
             f"`{row['algorithm']}` | `{row['profile']}` | {row['bits']} | "
             f"{old_text} | {new_text} | {speedup_text} | {delta_text} | {status_text}"
@@ -147,9 +163,8 @@ def format_table(report: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Compare two RSAKnacker latest.json runs (speedup and status diff)."
-    )
+    """Run the comparison CLI and return 0 on success or exit 2 on input errors."""
+    parser = argparse.ArgumentParser(description="Compare two RSAKnacker latest.json runs (speedup and status diff).")
     parser.add_argument("previous", help="path to the earlier latest.json")
     parser.add_argument("current", help="path to the newer latest.json")
     parser.add_argument("--json", action="store_true", help="print the comparison as JSON")

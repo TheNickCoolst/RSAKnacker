@@ -1,4 +1,5 @@
 """Deterministic RSA test-case generation with an optional disk cache."""
+
 from __future__ import annotations
 
 import hashlib
@@ -90,6 +91,8 @@ def _next_prime(n: int) -> int:
 
 @dataclass(frozen=True)
 class BenchmarkCase:
+    """Minimal benchmark input with bit size, profile, sample index and n."""
+
     bits: int
     profile: str
     sample_index: int
@@ -98,6 +101,8 @@ class BenchmarkCase:
 
 @dataclass(frozen=True)
 class RSACase(BenchmarkCase):
+    """Benchmark input that also stores the RSA factors p and q."""
+
     p: int
     q: int
 
