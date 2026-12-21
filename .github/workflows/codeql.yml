@@ -3,12 +3,8 @@ name: CodeQL
 on:
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '.github/scripts/**'
   push:
     branches: [main]
-    paths-ignore:
-      - '.github/scripts/**'
   schedule:
     - cron: "27 4 * * 1"
   workflow_dispatch:
