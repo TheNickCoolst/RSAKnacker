@@ -60,9 +60,12 @@ def test_existing_repo_has_no_long_function_findings() -> None:
         assert slop_guard.check_long_functions(rel, text) == [], rel
 
 
-@pytest.mark.parametrize("name", ["build_markdown_report", "main"])
-def test_known_runner_exceptions_are_documented(name: str) -> None:
-    assert ("benchmarks/runner.py", name) in slop_guard.LONG_FUNCTION_EXCEPTIONS
+@pytest.mark.parametrize("path,name", [
+    ("benchmarks/reporting.py", "build_markdown_report"),
+    ("benchmarks/runner.py", "main"),
+])
+def test_known_runner_exceptions_are_documented(path: str, name: str) -> None:
+    assert (path, name) in slop_guard.LONG_FUNCTION_EXCEPTIONS
 
 
 def test_json_output_reports_errors_warnings_and_findings(

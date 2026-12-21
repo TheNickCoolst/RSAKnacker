@@ -71,7 +71,7 @@ DYNAMIC_EXEC_RE = re.compile(r"(?<![\w.])(?:eval|exec|__import__)\s*\(")
 FUNCTION_LENGTH_LIMIT = 150
 # Existing long functions kept on purpose until #184 splits runner.py.
 LONG_FUNCTION_EXCEPTIONS = {
-    ("benchmarks/runner.py", "build_markdown_report"),
+    ("benchmarks/reporting.py", "build_markdown_report"),
     ("benchmarks/runner.py", "main"),
 }
 

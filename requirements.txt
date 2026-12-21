@@ -1,2 +1,1 @@
-pytest>=9.2.0
-orjson>=3.10,<4; implementation_name == "cpython"
+orjson==3.13.0; implementation_name == "cpython"
