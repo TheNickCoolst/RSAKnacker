@@ -122,6 +122,13 @@ def _report_rows() -> list[CaseResult]:
     return rows
 
 
+def test_markdown_report_shows_preset_when_given() -> None:
+    report = build_markdown_report([], [32], ["fermat"], ["balanced"], 15.0, 1, preset="quick")
+    assert "Preset=`quick`" in report and "Bits=`32`" in report
+    default = build_markdown_report([], [32], ["fermat"], ["balanced"], 15.0, 1)
+    assert "Preset=" not in default
+
+
 def test_markdown_report_contains_leaderboard_chart_and_extrapolation() -> None:
     report = build_markdown_report(_report_rows(), [32, 40], ["fermat", "pollard_rho"], ["balanced"], 12.0, 1)
     assert "# 🔐 RSAKnacker" in report

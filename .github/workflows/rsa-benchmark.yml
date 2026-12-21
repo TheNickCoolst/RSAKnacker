@@ -94,6 +94,21 @@ jobs:
       - name: Verify all 19 algorithms (pytest)
         run: timeout 180 python3 -m pytest -v
 
+      - name: Benchmark smoke check (quick preset)
+        run: |
+          timeout 120 python3 -m benchmarks.runner --preset quick \
+            --algorithms fermat,pollard_rho --samples 1 --timeout 10 --quiet \
+            --output-dir results-smoke
+          python3 - <<'PY'
+          import json
+          with open("results-smoke/latest.json", encoding="utf-8") as fh:
+              data = json.load(fh)
+          assert data["config"]["preset"] == "quick"
+          assert data["config"]["bits"] == [32, 40, 48, 56]
+          assert data["results"] and all(row["status"] == "ok" for row in data["results"])
+          print(f"benchmark check ok: {len(data['results'])} cases with preset quick")
+          PY
+
   dependency-review:
     name: dependency review
     if: github.event_name == 'pull_request'
@@ -146,16 +161,14 @@ jobs:
       - name: Run RSA factorization benchmark
         run: |
           BITS="${{ inputs.bits }}"
-          if [ -z "$BITS" ]; then
-            case "${{ inputs.preset || 'standard' }}" in
-              quick)    BITS="32,40,48,56" ;;
-              extreme)  BITS="48,56,64,72,80,88,96" ;;
-              *)        BITS="32,40,48,56,64,72" ;;
-            esac
+          if [ -n "$BITS" ]; then
+            MODE_ARGS=(--bits "$BITS")
+          else
+            MODE_ARGS=(--preset "${{ inputs.preset || 'standard' }}")
           fi
 
           python3 -m benchmarks.runner \
-            --bits "$BITS" \
+            "${MODE_ARGS[@]}" \
             --algorithms "${{ inputs.algorithms || 'all' }}" \
             --profile "${{ inputs.profile || 'balanced' }}" \
             --timeout "${{ inputs.timeout || '12' }}" \
