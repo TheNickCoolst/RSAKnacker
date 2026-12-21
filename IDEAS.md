@@ -231,4 +231,4 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 197 Issue-Vorlage für neue Ideen
 - [x] 198 Pull-Request-Vorlage mit Test-Checkliste
 - [x] 199 Dependabot für Abhängigkeiten aktivieren
-- [ ] 200 Abschlussbericht mit Vorher/Nachher-Messwerten
+- [x] 200 Abschlussbericht mit Vorher/Nachher-Messwerten
