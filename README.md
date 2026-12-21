@@ -119,6 +119,8 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--dry-run` erzeugt die Testserie und zeigt die Fälle, ohne zu messen.
 - `--quiet` unterdrückt die Einzelzeilen und den Report auf dem Terminal.
 - `--jobs N` rechnet Fälle parallel mit N Arbeitsprozessen (Standard: 1). Werte über 1 markiert der Report als `parallel` und weist darauf hin, dass Einzelmessungen verfälscht werden. `--demo-2048` läuft weiter seriell.
+- `--csv` schreibt zusätzlich `results.csv` mit einer Zeile pro Fall.
+- `--compact-json` schreibt `latest.json` ohne Einrückung und spart dadurch Platz.
 
 ### Report-Symbole
 

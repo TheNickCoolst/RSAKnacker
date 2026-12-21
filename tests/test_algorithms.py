@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import csv
 import json
+import multiprocessing as mp
+import os
 from pathlib import Path
 import random
 import signal
@@ -222,6 +225,119 @@ def test_worker_restart_reasons_timeout_and_crash(monkeypatch: pytest.MonkeyPatc
     recovered = run_single_case("pollard_rho", "baseline", case, timeout=5)
     assert recovered.status == "ok" and recovered.factors == first.factors
     assert runner_mod._WORKER_RESTARTS == sum(runner_mod._WORKER_RESTART_REASONS.values())
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def test_worker_restart_leaves_no_orphan_child_processes() -> None:
+    runner_mod._shutdown_worker()
+    rng = random.Random(34)
+    case = generate_semiprime(bits=32, rng=rng, profile="balanced")
+    hard = generate_semiprime(bits=72, rng=rng, profile="balanced")
+    first = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert first.status == "ok" and runner_mod._WORKER is not None
+    pid_before_timeout = runner_mod._WORKER._proc.pid
+    timed_out = run_single_case("trial_division", "baseline", hard, timeout=0.05)
+    assert timed_out.status == "timeout"
+    assert not _pid_alive(pid_before_timeout)
+    after_timeout = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert after_timeout.status == "ok" and runner_mod._WORKER is not None
+    pid_before_crash = runner_mod._WORKER._proc.pid
+    runner_mod._WORKER._proc.kill()
+    runner_mod._WORKER._proc.join(5)
+    crashed = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert crashed.status == "error"
+    assert not _pid_alive(pid_before_crash)
+    recovered = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert recovered.status == "ok" and recovered.factors == first.factors
+    assert runner_mod._WORKER is not None
+    current_pid = runner_mod._WORKER._proc.pid
+    assert _pid_alive(current_pid)
+    live_children = [proc.pid for proc in mp.active_children() if proc.is_alive()]
+    assert live_children == [current_pid]
+
+
+def test_worker_stop_skips_sentinel_when_process_already_dead() -> None:
+    worker = runner_mod._WorkerProcess()
+    worker._proc.kill()
+    worker._proc.join(5)
+    calls = []
+
+    def fail_put(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("dead worker must not get a stop sentinel")
+
+    worker._tasks.put = fail_put
+    worker.stop()
+    assert calls == []
+    assert not worker.is_alive() and worker._proc.exitcode is not None
+
+
+def test_cli_csv_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "2",
+        "--timeout", "5", "--quiet", "--csv", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    with (tmp_path / "results.csv").open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == len(data["results"]) == 2
+    assert list(rows[0]) == [
+        "algorithm", "category", "profile", "bits", "sample_index", "run_index",
+        "n", "status", "elapsed_sec", "factors", "error",
+    ]
+    for row, result in zip(rows, data["results"]):
+        assert row["algorithm"] == result["algorithm"] == "fermat"
+        assert row["n"] == result["n"] and row["status"] == "ok"
+        p, q = map(int, row["factors"].split("*"))
+        assert p * q == int(row["n"])
+        assert row["error"] == ""
+
+
+def test_cli_compact_json_is_smaller(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    outputs = {}
+    for name, extra in (("pretty", []), ("compact", ["--compact-json"])):
+        out = tmp_path / name
+        monkeypatch.setattr(sys, "argv", [
+            "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+            "--timeout", "5", "--quiet", "--output-dir", str(out), *extra,
+        ])
+        main()
+        outputs[name] = (out / "latest.json").read_bytes()
+    pretty = json.loads(outputs["pretty"])
+    compact = json.loads(outputs["compact"])
+    assert pretty["config"] == compact["config"]
+    strip_time = lambda rows: [{k: v for k, v in row.items() if k != "elapsed_sec"} for row in rows]
+    assert strip_time(pretty["results"]) == strip_time(compact["results"])
+    assert len(outputs["compact"]) < len(outputs["pretty"])
+    assert b"\n" not in outputs["compact"]
+
+
+def test_step_summary_written_once_per_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary = tmp_path / "step-summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--demo-2048", "--samples", "1", "--interactive", "--quiet",
+        "--output-dir", str(tmp_path),
+    ])
+    answers = iter(["", "q"])
+    monkeypatch.setattr("builtins.input", lambda: next(answers))
+    main()
+    text = summary.read_text(encoding="utf-8")
+    assert text.count("# 🔐 RSAKnacker") == 1
 
 
 def test_cli_records_worker_restart_reasons_in_json(
