@@ -159,7 +159,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 134 Testdauer mit pytest --durations prüfen
 - [x] 135 Konftest für gemeinsame Fixtures
 - [ ] 136 Tests auf Windows ausführen
-- [ ] 137 Tests unter Python 3.12 und 3.13 laufen lassen
+- [x] 137 Tests unter Python 3.12 und 3.13 laufen lassen
 - [x] 138 Mutationstest für verify_factors
 - [x] 139 Testdaten für demo_2048 prüfen (Länge, Bitlänge, Primzahlen)
 - [x] 140 Test: demo_2048.txt enthält nur 2048-Bit-Zahlen
