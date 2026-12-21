@@ -32,7 +32,7 @@ except ImportError:  # pragma: no cover - Windows has no resource module
 
 if TYPE_CHECKING:
     import multiprocessing as mp
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
 from algorithms import ALGORITHMS, IMPORT_TIME_SEC, get_algorithms
 from algorithms.base import verify_factors
@@ -1001,7 +1001,7 @@ def _format_progress_status(status: str, mode: str) -> str:
 
 
 @contextmanager
-def _report_writer(directory: Path, interactive: bool):
+def _report_writer(directory: Path, interactive: bool) -> Iterator[Callable[[str, bytes], None]]:
     directory.mkdir(parents=True, exist_ok=True)
     streams = {}
 
@@ -1235,9 +1235,13 @@ def main() -> None:
         if len(cases) != args.samples or any(c.n.bit_length() != 2048 for c in cases):
             raise ValueError("Invalid 2048-bit demo inputs")
     else:
+        def show_generation_progress(done: int, total: int) -> None:
+            print(f"Erzeuge Fall {done} von {total}", flush=True)
+
         cases = generate_suite(
             bit_sizes=bit_sizes, samples=args.samples, profile=args.profile, seed=args.seed,
             cache_dir=args.dataset_cache,
+            progress=None if args.quiet or args.dry_run else show_generation_progress,
         )
     prep_seconds = time.perf_counter() - prep_start
 
@@ -1404,11 +1408,28 @@ def _run_cases_parallel(
 def _write_results(
     args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
     results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, bytes], None],
-    compare_payload: dict | None = None,
+    compare_payload: dict[str, object] | None = None,
 ) -> str:
     parallel = args.jobs > 1 and not args.demo_2048
-    comparison = _compare_results(results, compare_payload["results"]) if compare_payload is not None else None
-    json_payload = {
+    comparison = (
+        _compare_results(results, compare_payload["results"])  # type: ignore[arg-type]
+        if compare_payload is not None else None
+    )
+    # latest.json schema (JSON_SCHEMA_VERSION = 1):
+    #   schema_version   int    schema revision for this payload layout.
+    #   timestamp_utc    str    ISO-8601 UTC time when the run finished.
+    #   preparation_sec  float  seconds spent generating or loading the test cases.
+    #   config           object CLI inputs: input_source, dataset_cache, bits,
+    #                          algorithms, preset, parallel, jobs, profile, timeout,
+    #                          samples, repeat, seed, warmup, leaderboard_sort, lang,
+    #                          color, memory/cpu limits, isolation and traceback flags.
+    #   environment      object Runner, Python, CPU, worker and native-library data.
+    #   results          list   one object per measured case: algorithm, category,
+    #                          profile, bits, sample_index, run_index, n, status,
+    #                          elapsed_sec, factors, error, peak_rss_kb.
+    #   statistics       object per algorithm: ok_count, median_sec, p50_sec, p95_sec.
+    #   comparison       list   optional diff rows when --compare is used.
+    json_payload: dict[str, object] = {
         "schema_version": JSON_SCHEMA_VERSION,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "preparation_sec": prep_seconds,

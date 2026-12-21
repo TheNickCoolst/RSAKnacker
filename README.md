@@ -2,7 +2,7 @@
 
 Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und Experimentier-Labor, um mit **GitHub Actions** reproduzierbar zu messen, wie lange aktuelle RSA-Faktorisierungsalgorithmen brauchen — und um **eigene neue Ideen** direkt im Leaderboard dagegen antreten zu lassen.
 
-## ⚡ 20 Algorithmen (Baselines + Native C++20 Ideen bis 250 Bit)
+## ⚡ 21 Algorithmen (Baselines + Native C++20 Ideen bis 250 Bit)
 
 | Algorithmus | Typ | Sprache | Highlight |
 |---|---|---|---|
@@ -16,6 +16,7 @@ Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und
 | `cpp_pollard_rho` | 📏 Baseline | **C++20** | 64/128/256-Bit CIOS Montgomery Brent-Rho (`ctypes`) |
 | `idea_hybrid_v1` | 🧪 Idea | Python | Adaptives Portfolio (Wheel → Fermat → p-1 → 256-Batch Rho) |
 | `idea_fermat_lehman` | 🧪 Idea | Python | Lehman-Faktorisierung: Fermat-Suche mit Multiplikatoren k bis ∛n |
+| `idea_cpp_trial_division` | 🧪 Idea | **C++20** | Einfache Probedivision bis √n (Idea, ausdrücklich keine Baseline) |
 | `idea_cpp_parallel_rho` | 🧪 Idea | **C++20** | Multi-Core Montgomery Rho + 99,2%-Bitmask-Fermat |
 | `idea_cpp_ilp_rho` | 🧪 Idea | **C++20** | **4-Way Superscalar ILP** (16 parallele Streams über alle Kerne) |
 | `idea_cpp_squfof` | 🧪 Idea | **C++20** | Shanks SQUFOF (32-Bit L1-Cache + QR-Bitmask-Filter) |
@@ -129,7 +130,7 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--lang de|en` wählt die Sprache des Markdown-Reports (Standard: `de`).
 - `--color auto|always|never` steuert die farbige Terminal-Ausgabe (Standard: `auto`, also nur im Terminal).
 - `trial_division` nutzt standardmäßig das Rad 510510; der Docstring vergleicht die Räder 2310, 510510 und 9699690 inklusive Startkosten.
-- Ohne `--quiet` zeigt der Runner je Fall eine kompakte Zeile mit `Fall x von y`.
+- Ohne `--quiet` zeigt der Runner beim Erzeugen vieler Fälle `Erzeuge Fall x von y` und je Fall eine kompakte Zeile mit `Fall x von y`.
 - `--compare PFAD` vergleicht den Lauf mit einer früheren `latest.json` und ergänzt Report und JSON um eine Diff-Tabelle.
 - `--memory-limit-mb N` setzt im Worker ein Speicherlimit (`RLIMIT_AS`, nur POSIX).
 - `--cpu-limit-sec N` setzt im Worker ein CPU-Zeitlimit (`RLIMIT_CPU`, nur POSIX).

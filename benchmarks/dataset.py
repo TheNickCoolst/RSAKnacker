@@ -7,6 +7,10 @@ import json
 import math
 from pathlib import Path
 import random
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _sieve_primes(limit: int) -> tuple[int, ...]:
@@ -229,6 +233,7 @@ def generate_suite(
     profile: str = "balanced",
     seed: int = 42,
     cache_dir: Path | str | None = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> list[RSACase]:
     """Generate a deterministic suite of RSA test cases.
 
@@ -236,7 +241,8 @@ def generate_suite(
     so a fixed seed, profile and bit size always reproduce the same cases.
     With ``cache_dir``, the suite is cached as JSON keyed by the sorted bit
     sizes, samples, profile, seed and cache version. A missing, corrupt or
-    mismatched cache file is ignored and regenerated.
+    mismatched cache file is ignored and regenerated. ``progress(done, total)``
+    is called after each newly generated case; it is not called on a cache hit.
     """
     if samples < 1:
         raise ValueError("samples must be >= 1")
@@ -251,6 +257,7 @@ def generate_suite(
             return cached
 
     cases: list[RSACase] = []
+    total_cases = len(profiles) * len(bit_sizes) * samples
     for prof in profiles:
         for bits in bit_sizes:
             rng = random.Random(f"{seed}:{prof}:{bits}")
@@ -266,6 +273,8 @@ def generate_suite(
                         q=base_case.q,
                     )
                 )
+                if progress is not None:
+                    progress(len(cases), total_cases)
     if cache_dir is not None and cache_key is not None:
         save_cached_suite(cache_dir, cache_key, cases)
     return cases

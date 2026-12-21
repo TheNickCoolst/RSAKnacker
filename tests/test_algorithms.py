@@ -76,7 +76,6 @@ def test_runner_worker_reuse_and_timeout_recovery() -> None:
 
 @pytest.mark.parametrize("repeat", [1, 10])
 def test_demo_2048(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repeat: int) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     argv = ["runner", "--demo-2048", "--output-dir", str(tmp_path)]
     if repeat > 1:
         argv.extend(["--repeat", str(repeat)])
@@ -102,7 +101,6 @@ def test_demo_2048(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repeat: int)
 
 
 def test_interactive_demo_recomputes_each_series(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--demo-2048", "--repeat", "10", "--interactive", "--output-dir", str(tmp_path),
     ])
@@ -189,7 +187,6 @@ def test_runner_counts_worker_restarts_after_timeout(monkeypatch: pytest.MonkeyP
 def test_cli_warmup_runs_extra_case_without_recording(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     calls: list[str] = []
     original = runner_mod.run_single_case
 
@@ -212,7 +209,6 @@ def test_cli_warmup_runs_extra_case_without_recording(
 def test_cli_bits_file_and_progress_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     bits_file = tmp_path / "bits.txt"
     bits_file.write_text("# Kommentar\n40, 32\n48\n32\n", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", [
@@ -235,6 +231,43 @@ def test_cli_bits_file_and_progress_output(
     main()
     quiet_out = capsys.readouterr().out
     assert "Fall 1 von" not in quiet_out
+
+
+def test_generate_suite_progress_callback_and_cli_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[tuple[int, int]] = []
+    suite = generate_suite(
+        [32, 40], samples=2, profile="balanced", seed=3,
+        progress=lambda done, total: seen.append((done, total)),
+    )
+    assert len(suite) == 4
+    assert seen == [(1, 4), (2, 4), (3, 4), (4, 4)]
+
+    base = ["runner", "--bits", "32", "--algorithms", "fermat", "--samples", "2", "--timeout", "5"]
+    monkeypatch.setattr(sys, "argv", [*base, "--output-dir", str(tmp_path / "loud")])
+    main()
+    out = capsys.readouterr().out
+    assert "Erzeuge Fall 1 von 2" in out and "Erzeuge Fall 2 von 2" in out
+
+    monkeypatch.setattr(sys, "argv", [*base, "--quiet", "--output-dir", str(tmp_path / "quiet")])
+    main()
+    assert "Erzeuge Fall" not in capsys.readouterr().out
+
+
+def test_cpp_trial_division_idea_registered_and_factors(make_semiprime) -> None:
+    from algorithms.cpp_factorizers import CppTrialDivisionIdea
+
+    algo = ALGORITHMS["idea_cpp_trial_division"]
+    assert isinstance(algo, CppTrialDivisionIdea)
+    assert algo.category == "idea"
+    assert algo.factor(1) is None and algo.factor(4) == (2, 2)
+    for profile in ("balanced", "close_primes", "smooth", "unbalanced"):
+        case = make_semiprime(bits=24, profile=profile, seed=17)
+        res = algo.factor(case.n)
+        assert res is not None and verify_factors(case.n, res)
+    for prime in (5, 101, 7919):
+        assert algo.factor(prime) is None
 
 
 def test_cli_bits_file_missing_exits_with_code_2(
@@ -271,7 +304,6 @@ def test_leaderboard_sort_by_max_bits() -> None:
 
 
 def test_environment_cpu_and_memory_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
         "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
@@ -376,7 +408,6 @@ def test_timeout_mermaid_chart_only_when_timeouts_exist() -> None:
 
 
 def test_cli_compare_against_previous_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     previous_dir = tmp_path / "previous"
     current_dir = tmp_path / "current"
     base_argv = [
@@ -463,7 +494,6 @@ def test_mp_context_prefers_fork_when_available(monkeypatch: pytest.MonkeyPatch)
 def test_cli_no_isolation_skips_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
         "--timeout", "5", "--no-isolation", "--quiet", "--output-dir", str(tmp_path),
@@ -479,7 +509,6 @@ def test_cli_no_isolation_skips_worker(
 def test_cli_worker_limit_flags_and_validation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
         "--timeout", "5", "--memory-limit-mb", "512", "--cpu-limit-sec", "10",
@@ -554,7 +583,6 @@ def test_load_cases_from_csv_and_validation(tmp_path: Path) -> None:
 def test_cli_input_csv_runs_custom_cases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     csv_path = tmp_path / "cases.csv"
     csv_path.write_text("n\n15\n21\n143\n", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", [
@@ -683,7 +711,6 @@ def test_worker_stop_skips_sentinel_when_process_already_dead() -> None:
 
 
 def test_cli_csv_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "2",
         "--timeout", "5", "--quiet", "--csv", "--output-dir", str(tmp_path),
@@ -707,7 +734,6 @@ def test_cli_csv_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_cli_compact_json_is_smaller(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     outputs = {}
     for name, extra in (("pretty", []), ("compact", ["--compact-json"])):
         out = tmp_path / name
@@ -747,7 +773,6 @@ def test_step_summary_written_once_per_run(
 def test_cli_records_worker_restart_reasons_in_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "72", "--algorithms", "trial_division", "--samples", "1",
         "--timeout", "0.05", "--quiet", "--output-dir", str(tmp_path),
@@ -845,7 +870,6 @@ def test_cli_rejects_non_positive_numbers(
 def test_cli_dedups_sorts_bits_and_records_metadata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "48, 32,48,40", "--algorithms", "fermat", "--profile", "close_primes",
         "--samples", "1", "--timeout", "5", "--output-dir", str(tmp_path),
@@ -939,7 +963,6 @@ def test_percentile_and_runtime_statistics() -> None:
 
 
 def test_cli_writes_statistics_to_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "32", "--algorithms", "fermat,pollard_rho", "--profile", "balanced",
         "--samples", "1", "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
@@ -966,7 +989,6 @@ def test_cli_rejects_duplicate_algorithms(
 
 
 def test_cli_tolerates_spaces_in_lists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", " 32 , 40 ", "--algorithms", " fermat , pollard_rho ",
         "--samples", "1", "--timeout", "5", "--output-dir", str(tmp_path),
@@ -987,7 +1009,6 @@ def test_presets_are_sorted_and_valid() -> None:
 def test_cli_preset_quick_sets_bits_and_reports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--preset", "quick", "--algorithms", "fermat", "--samples", "1",
         "--timeout", "5", "--output-dir", str(tmp_path),
@@ -1026,7 +1047,6 @@ def test_cli_rejects_unknown_preset(
 def test_cli_demo_2048_overrides_preset(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--demo-2048", "--preset", "quick", "--output-dir", str(tmp_path),
     ])
@@ -1052,7 +1072,6 @@ def test_cli_dry_run_prints_cases_without_measuring(
 def test_cli_quiet_suppresses_terminal_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
         "--quiet", "--timeout", "5", "--output-dir", str(tmp_path),
@@ -1077,7 +1096,6 @@ def test_cli_demo_only_flags_are_validated(
 def test_cli_demo_2048_overrides_other_options(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--demo-2048", "--samples", "1", "--bits", "32", "--profile", "smooth",
         "--algorithms", "fermat", "--output-dir", str(tmp_path),
@@ -1102,7 +1120,6 @@ def test_cli_list_algorithms_skips_measurement(
 
 
 def test_cli_parallel_jobs_matches_sequential(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     base = [
         "runner", "--bits", "32,40", "--algorithms", "fermat,pollard_rho",
         "--samples", "1", "--timeout", "5", "--quiet",
@@ -1240,7 +1257,6 @@ def test_report_language_english_and_german_default() -> None:
 def test_cli_lang_english_and_invalid_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
         "--timeout", "5", "--quiet", "--lang", "en", "--output-dir", str(tmp_path),
@@ -1261,7 +1277,6 @@ def test_cli_lang_english_and_invalid_value(
 def test_cli_color_flag_and_auto_tty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.delenv("NO_COLOR", raising=False)
     base = [
         "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1", "--timeout", "5",
@@ -1477,7 +1492,6 @@ def test_generate_suite_cache_roundtrip_and_keys(tmp_path: Path) -> None:
 def test_cli_dataset_cache_reuses_generated_suite(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     import benchmarks.dataset as dataset_mod
 
     cache_dir = tmp_path / "suite-cache"
@@ -1505,7 +1519,6 @@ def test_cli_dataset_cache_reuses_generated_suite(
 def test_cli_accepts_unbalanced_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(sys, "argv", [
         "runner", "--bits", "32", "--algorithms", "trial_division", "--profile", "unbalanced",
         "--samples", "1", "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
@@ -1566,7 +1579,6 @@ def test_fermat_lehman_idea_factors_and_edges() -> None:
 def test_worker_traceback_is_optional_in_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
     def boom(n):
         raise RuntimeError("boom-test")
@@ -1620,7 +1632,6 @@ def test_algorithm_registry_coverage_against_unknown_names() -> None:
 def test_ctrl_c_in_interactive_wait_exits_cleanly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
     def interrupt():
         raise KeyboardInterrupt
@@ -1638,7 +1649,6 @@ def test_ctrl_c_in_interactive_wait_exits_cleanly(
 def test_ctrl_c_during_run_stops_worker_and_exits_cleanly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
     def interrupt(*args, **kwargs):
         raise KeyboardInterrupt

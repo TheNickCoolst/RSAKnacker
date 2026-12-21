@@ -16,6 +16,7 @@ from algorithms.cpp_factorizers import (
     CppQuadraticSieveIdea,
     CppSiqsIdea,
     CppSqufofIdea,
+    CppTrialDivisionIdea,
     CppUberHybridIdea,
 )
 from algorithms.ecm import ECMFactorizer
@@ -40,6 +41,7 @@ ALGORITHMS: dict[str, Factorizer] = {
     "quadratic_sieve": QuadraticSieveFactorizer(),
     "cpp_pollard_rho": CppPollardRhoFactorizer(),
     "idea_hybrid_v1": HybridPortfolioIdeaV1(),
+    "idea_cpp_trial_division": CppTrialDivisionIdea(),
     "idea_cpp_parallel_rho": CppParallelRhoIdea(),
     "idea_cpp_ilp_rho": CppIlpRhoIdea(),
     "idea_cpp_squfof": CppSqufofIdea(),

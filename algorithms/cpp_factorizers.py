@@ -33,6 +33,7 @@ _MODE_MAP = {
     "hart": 8,
     "pm1": 9,
     "ilp_rho": 10,
+    "trial": 11,
 }
 
 
@@ -159,6 +160,15 @@ class CppPollardRhoFactorizer(Factorizer):
 
     def factor(self, n: int) -> tuple[int, int] | None:
         return _run_native("rho", n)
+
+
+class CppTrialDivisionIdea(Factorizer):
+    name = "idea_cpp_trial_division"
+    description = "Native C++20 trial division up to sqrt(n) for <=123-bit inputs (idea, not a baseline)."
+    category = "idea"
+
+    def factor(self, n: int) -> tuple[int, int] | None:
+        return _run_native("trial", n)
 
 
 class CppParallelRhoIdea(Factorizer):
