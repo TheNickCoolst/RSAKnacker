@@ -183,6 +183,64 @@ def test_runner_counts_worker_restarts_after_timeout(monkeypatch: pytest.MonkeyP
     assert runner_mod._WORKER_RESTARTS >= 1
 
 
+def test_worker_task_ids_are_unique() -> None:
+    ids = [runner_mod._next_task_id() for _ in range(5)]
+    assert len(set(ids)) == len(ids) and all(task_id > 0 for task_id in ids)
+
+
+def test_worker_discards_stale_reply_for_old_task_id() -> None:
+    worker = runner_mod._WorkerProcess()
+    try:
+        rng = random.Random(5)
+        case = generate_semiprime(bits=28, rng=rng, profile="balanced")
+        worker._results.put((0, "ok", 0.001, ["1", "1"], None))
+        outcome = worker.run("pollard_rho", case.n, timeout=5)
+        assert outcome[0] == "ok"
+        assert outcome[2] is not None and verify_factors(case.n, tuple(map(int, outcome[2])))
+    finally:
+        worker.stop()
+
+
+def test_worker_restart_reasons_timeout_and_crash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_mod, "_WORKER_RESTARTS", 0)
+    monkeypatch.setattr(runner_mod, "_WORKER_RESTART_REASONS", {"timeout": 0, "crash": 0})
+    rng = random.Random(12)
+    hard = generate_semiprime(bits=72, rng=rng, profile="balanced")
+    timed_out = run_single_case("trial_division", "baseline", hard, timeout=0.05)
+    assert timed_out.status == "timeout"
+    assert runner_mod._WORKER_RESTART_REASONS == {"timeout": 1, "crash": 0}
+    assert runner_mod._WORKER_RESTARTS == 1
+
+    case = generate_semiprime(bits=28, rng=rng, profile="balanced")
+    first = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert first.status == "ok" and runner_mod._WORKER is not None
+    runner_mod._WORKER._proc.kill()
+    runner_mod._WORKER._proc.join(5)
+    crashed = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert crashed.status == "error"
+    assert runner_mod._WORKER_RESTART_REASONS == {"timeout": 1, "crash": 1}
+    recovered = run_single_case("pollard_rho", "baseline", case, timeout=5)
+    assert recovered.status == "ok" and recovered.factors == first.factors
+    assert runner_mod._WORKER_RESTARTS == sum(runner_mod._WORKER_RESTART_REASONS.values())
+
+
+def test_cli_records_worker_restart_reasons_in_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "72", "--algorithms", "trial_division", "--samples", "1",
+        "--timeout", "0.05", "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    env = data["environment"]
+    assert env["worker_restarts"] >= 1
+    assert env["worker_restart_reasons"]["timeout"] >= 1
+    assert env["worker_restart_reasons"]["crash"] == 0
+    assert env["worker_restarts"] == sum(env["worker_restart_reasons"].values())
+
+
 def test_algorithm_registry_contracts() -> None:
     for name, algo in ALGORITHMS.items():
         assert algo.name == name
@@ -501,6 +559,22 @@ def test_markdown_report_without_successes_and_timeout_counts() -> None:
     assert "1 ok, 1 timeout, 0 failed, 0 error" in report
     assert "| `fermat` | 📏 BASE | — | 0 | 1 |" in report
     assert report == report.rstrip("\n") + "\n" and not report.endswith("\n\n")
+
+
+def test_markdown_tables_use_two_decimals() -> None:
+    rows = [
+        CaseResult(
+            algorithm="fermat", category="baseline", profile="balanced", bits=32,
+            sample_index=1, n="15", status="ok", elapsed_sec=0.0123, factors=["3", "5"],
+        ),
+        CaseResult(
+            algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
+            sample_index=1, n="15", status="timeout", elapsed_sec=12.0,
+        ),
+    ]
+    report = build_markdown_report(rows, [32], ["fermat", "pollard_rho"], ["balanced"], 12.0, 1)
+    assert "✅ 0.01 s" in report
+    assert "⏱️ >12.00s" in report
 
 
 def test_wheel_build_and_constants() -> None:

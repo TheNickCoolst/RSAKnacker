@@ -7,6 +7,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
+import itertools
 import json
 import math
 import os
@@ -46,6 +47,8 @@ _Outcome = tuple[str, float, list[str] | None, str | None]
 
 RUNNER_VERSION = "1.2.0"
 JSON_SCHEMA_VERSION = 1
+TABLE_DECIMALS = 2
+_TASK_IDS = itertools.count(1)
 PRESETS: dict[str, tuple[int, ...]] = {
     "quick": (32, 40, 48, 56),
     "standard": (32, 40, 48, 56, 64, 72),
@@ -69,17 +72,21 @@ def _measure(algo_name: str, n: int) -> _Outcome:
     return "ok", elapsed, [_decimal(p) for p in sorted(res)], None
 
 
+def _next_task_id() -> int:
+    return next(_TASK_IDS)
+
+
 def _worker_loop(tasks: mp.Queue, results: mp.Queue) -> None:
     # One long-lived process handles all cases, so Python is not restarted per case.
     while True:
         task = tasks.get()
         if task is None:
             return
-        algo_name, n = task
+        task_id, algo_name, n = task
         try:
-            results.put(_measure(algo_name, n))
+            results.put((task_id, *_measure(algo_name, n)))
         except Exception as exc:
-            results.put(("error", 0.0, None, f"{type(exc).__name__}: {exc}"))
+            results.put((task_id, "error", 0.0, None, f"{type(exc).__name__}: {exc}"))
 
 
 def _demo_expired(signum, frame):
@@ -143,17 +150,24 @@ class _WorkerProcess:
         if not self._proc.is_alive():
             return "error", 0.0, None, "Worker exited without returning a result"
 
-        self._tasks.put((algo_name, n))
+        task_id = _next_task_id()
+        self._tasks.put((task_id, algo_name, n))
         deadline = time.monotonic() + timeout
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return "timeout", timeout, None, None
             try:
-                return self._results.get(timeout=min(remaining, 0.05))
+                reply = self._results.get(timeout=min(remaining, 0.05))
             except queue.Empty:
                 if not self._proc.is_alive():
                     return "error", 0.0, None, "Worker exited without returning a result"
+                continue
+            # Drop late replies from earlier tasks so they never answer a new case.
+            if not isinstance(reply, tuple) or len(reply) != 5 or reply[0] != task_id:
+                continue
+            _, status, elapsed, factors, err = reply
+            return status, elapsed, factors, err
 
     def stop(self) -> None:
         proc = self._proc
@@ -167,6 +181,12 @@ class _WorkerProcess:
         if proc.is_alive():
             proc.kill()
             proc.join()
+        # Discard any late replies before closing the queues.
+        while True:
+            try:
+                self._results.get_nowait()
+            except queue.Empty:
+                break
         for q in (self._tasks, self._results):
             q.cancel_join_thread()
             q.close()
@@ -175,6 +195,7 @@ class _WorkerProcess:
 _WORKER: _WorkerProcess | None = None
 _WORKER_LOCK = threading.Lock()
 _WORKER_RESTARTS = 0
+_WORKER_RESTART_REASONS: dict[str, int] = {"timeout": 0, "crash": 0}
 
 
 def _shutdown_worker() -> None:
@@ -195,9 +216,11 @@ def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
             _WORKER = _WorkerProcess()
         outcome = _WORKER.run(algo_name, n, timeout)
         if outcome[0] == "timeout" or not _WORKER.is_alive():
+            reason = "timeout" if outcome[0] == "timeout" else "crash"
             _WORKER.stop()
             _WORKER = None
             _WORKER_RESTARTS += 1
+            _WORKER_RESTART_REASONS[reason] += 1
         return outcome
 
 
@@ -221,12 +244,14 @@ class _WorkerPool:
             try:
                 outcome = worker.run(algo_name, n, timeout)
                 if outcome[0] == "timeout" or not worker.is_alive():
+                    reason = "timeout" if outcome[0] == "timeout" else "crash"
                     old = worker
                     worker.stop()
                     worker = _WorkerProcess()
                     self._workers[self._workers.index(old)] = worker
                     with _WORKER_LOCK:
                         _WORKER_RESTARTS += 1
+                        _WORKER_RESTART_REASONS[reason] += 1
             finally:
                 self._free.put(worker)
             outcomes[index] = outcome
@@ -273,6 +298,18 @@ def run_single_case(
         factors=factors,
         error=err,
     )
+
+
+def _format_table_duration(seconds: float) -> str:
+    return f"{seconds:.{TABLE_DECIMALS}f} s"
+
+
+def _format_table_estimate(log2_sec: float) -> str:
+    if log2_sec < 40:
+        return f"{2.0 ** log2_sec:.{TABLE_DECIMALS}f} s"
+    log10_years = (log2_sec * math.log10(2.0)) - math.log10(31_557_600.0)
+    suffix = " (🌌)" if log10_years >= 12 else ""
+    return f"~10^{log10_years:.{TABLE_DECIMALS}f} yr{suffix}"
 
 
 def _format_duration(seconds: float) -> str:
@@ -412,7 +449,7 @@ def build_markdown_report(
     algo_stats.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
     for rank, (max_bits, wins, speedup, algo, cat, timeouts_count) in enumerate(algo_stats, start=1):
         badge = "🧪 IDEA" if cat == "idea" else "📏 BASE"
-        sp_str = f"**{speedup:.2f}×**" if speedup > 0 else "—"
+        sp_str = f"**{speedup:.{TABLE_DECIMALS}f}×**" if speedup > 0 else "—"
         mb_str = f"**{max_bits}-bit**" if max_bits > 0 else "—"
         lines.append(
             f"| #{rank} | `{algo}` | {badge} | {mb_str} | {wins} | {timeouts_count} | {sp_str} |"
@@ -440,15 +477,17 @@ def build_markdown_report(
 
                 if ok_runs and len(ok_runs) == len(subset):
                     avg_t = sum(r.elapsed_sec for r in ok_runs) / len(ok_runs)
-                    row_cells.append(f"✅ {_format_duration(avg_t)}")
+                    row_cells.append(f"✅ {_format_table_duration(avg_t)}")
                     if avg_t < best_time:
                         best_time = avg_t
-                        best_algo = f"`{algo}` ({_format_duration(avg_t)})"
+                        best_algo = f"`{algo}` ({_format_table_duration(avg_t)})"
                 elif ok_runs:
                     avg_t = sum(r.elapsed_sec for r in ok_runs) / len(ok_runs)
-                    row_cells.append(f"⚠️ {_format_duration(avg_t)} ({len(ok_runs)}/{len(subset)})")
+                    row_cells.append(
+                        f"⚠️ {_format_table_duration(avg_t)} ({len(ok_runs)}/{len(subset)})"
+                    )
                 elif timeouts:
-                    row_cells.append(f"⏱️ >{timeout:g}s")
+                    row_cells.append(f"⏱️ >{timeout:.{TABLE_DECIMALS}f}s")
                 else:
                     row_cells.append("❌ err")
 
@@ -504,8 +543,10 @@ def build_markdown_report(
         slope, intercept = fit
         slope = max(slope, 0.05)
         growth_8 = 2.0 ** (slope * 8.0)
-        ests = [_format_extrapolated_log2(slope * target + intercept) for target in (128, 256, 512, 1024, 2048)]
-        lines.append(f"| `{algo}` | **{growth_8:.2f}×** | " + " | ".join(ests) + " |")
+        ests = [_format_table_estimate(slope * target + intercept) for target in (128, 256, 512, 1024, 2048)]
+        lines.append(
+            f"| `{algo}` | **{growth_8:.{TABLE_DECIMALS}f}×** | " + " | ".join(ests) + " |"
+        )
 
     lines.append("")
     return "\n".join(lines).rstrip() + "\n"
@@ -611,6 +652,8 @@ def main() -> None:
             print(f"{algo.name:22s} {algo.category:8s} {algo.description}")
         return
     _WORKER_RESTARTS = 0
+    for key in _WORKER_RESTART_REASONS:
+        _WORKER_RESTART_REASONS[key] = 0
 
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -806,6 +849,7 @@ def _write_results(
         "environment": {
             "runner_version": RUNNER_VERSION,
             "worker_restarts": _WORKER_RESTARTS,
+            "worker_restart_reasons": dict(_WORKER_RESTART_REASONS),
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
