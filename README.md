@@ -142,6 +142,8 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - Die Native-Bibliothek wird beim Start vorgeladen; `latest.json` weist Ladezeit (`native_load_sec`), Version/Fingerprint (`native_library`) und Algorithmus-Importzeit (`algorithm_import_sec`) getrennt aus.
 - Der Python-QS vergrößert sein Siebintervall bis 65536 und dokumentiert Grenzen sowie Messwerte (`last_stats`) in `algorithms/quadratic_sieve.py`.
 - `--dataset-cache DIR` speichert erzeugte Testserien als JSON in `DIR` und nutzt sie bei gleichen Parametern wieder.
+- Der Worker nutzt weiterhin `multiprocessing.Queue`: gemessen 42,0 µs/Nachricht gegen 23,0 µs/Nachricht mit `SimpleQueue` (2000 Paare, Python 3.13, arm macOS). `SimpleQueue` hat aber kein Timeout, kein `get_nowait()` und kein `cancel_join_thread()`.
+- Der `spawn`-Pfad braucht den `if __name__ == "__main__": main()`-Wächter in `benchmarks/runner.py`; ein Spawn-Test in `tests/test_algorithms.py` prüft den Worker-Roundtrip.
 - `pollard_rho` nutzt standardmäßig eine Batch-Größe von 128; `PollardRhoFactorizer(batch_size=...)` erlaubt andere Werte. Messwerte und Fehlschlag-Ursachen von `pollard_p1`/`williams_p1` stehen in den Modul-Docstrings.
 
 ### Report-Symbole
