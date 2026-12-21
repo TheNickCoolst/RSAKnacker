@@ -2,7 +2,7 @@
 
 Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und Experimentier-Labor, um mit **GitHub Actions** reproduzierbar zu messen, wie lange aktuelle RSA-Faktorisierungsalgorithmen brauchen — und um **eigene neue Ideen** direkt im Leaderboard dagegen antreten zu lassen.
 
-## ⚡ 19 Algorithmen (Baselines + Native C++20 Ideen bis 250 Bit)
+## ⚡ 20 Algorithmen (Baselines + Native C++20 Ideen bis 250 Bit)
 
 | Algorithmus | Typ | Sprache | Highlight |
 |---|---|---|---|
@@ -15,6 +15,7 @@ Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und
 | `quadratic_sieve` | 📏 Baseline | Python | Subexponentielles Sieb (GF(2) Bitmasks) |
 | `cpp_pollard_rho` | 📏 Baseline | **C++20** | 64/128/256-Bit CIOS Montgomery Brent-Rho (`ctypes`) |
 | `idea_hybrid_v1` | 🧪 Idea | Python | Adaptives Portfolio (Wheel → Fermat → p-1 → 256-Batch Rho) |
+| `idea_fermat_lehman` | 🧪 Idea | Python | Lehman-Faktorisierung: Fermat-Suche mit Multiplikatoren k bis ∛n |
 | `idea_cpp_parallel_rho` | 🧪 Idea | **C++20** | Multi-Core Montgomery Rho + 99,2%-Bitmask-Fermat |
 | `idea_cpp_ilp_rho` | 🧪 Idea | **C++20** | **4-Way Superscalar ILP** (16 parallele Streams über alle Kerne) |
 | `idea_cpp_squfof` | 🧪 Idea | **C++20** | Shanks SQUFOF (32-Bit L1-Cache + QR-Bitmask-Filter) |
@@ -129,6 +130,7 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--memory-limit-mb N` setzt im Worker ein Speicherlimit (`RLIMIT_AS`, nur POSIX).
 - `--cpu-limit-sec N` setzt im Worker ein CPU-Zeitlimit (`RLIMIT_CPU`, nur POSIX).
 - `--no-isolation` rechnet direkt im Hauptprozess ohne Worker und ohne Timeout (nur zum Debuggen); `--jobs` wird dann ignoriert.
+- `--worker-traceback` speichert bei Worker-Fehlern den vollständigen Python-Traceback im JSON-Feld `error`.
 - `--help` zeigt praktische Beispiele für typische Läufe.
 - `--profile unbalanced` erzeugt Testzahlen mit einem kleinen Faktor (etwa 1/3 der Bits) und einem großen Faktor.
 - `--input-csv PFAD` liest eigene Testzahlen aus einer CSV-Datei: erste Spalte oder eine Kopfzeile mit Spalte `n`. Jede Zeile braucht eine ganze Zahl `n >= 4`; leere Dateien, ungültige Werte und Duplikate brechen mit Exit-Code 2 ab. Das Profil heißt dann `csv`.

@@ -399,7 +399,7 @@ def test_cli_compare_against_previous_json(tmp_path: Path, monkeypatch: pytest.M
     assert row["delta_sec"] == pytest.approx(row["current_sec"] - row["previous_sec"], abs=1e-5)
     summary = (current_dir / "summary.md").read_text()
     assert "Vergleich mit vorherigem Lauf" in summary
-    assert "| Algorithm | Profile | Bits | Previous | Current | Delta | Factor |" in summary
+    assert "| Algorithm | Profil | Bits | Previous | Current | Delta | Factor |" in summary
 
 
 def test_cli_compare_invalid_file_exits_with_code_2(
@@ -568,7 +568,7 @@ def test_cli_input_csv_runs_custom_cases(
     assert data["config"]["bits"] == [4, 5, 8]
     assert [row["n"] for row in data["results"]] == ["15", "21", "143"]
     assert all(row["profile"] == "csv" and row["status"] == "ok" for row in data["results"])
-    assert "Profile: `csv`" in (tmp_path / "summary.md").read_text()
+    assert "Profil: `csv`" in (tmp_path / "summary.md").read_text()
 
 
 def test_cli_input_csv_errors_exit_2(
@@ -1287,3 +1287,77 @@ def test_algorithms_handle_primes(algo_name: str) -> None:
     algo = ALGORITHMS[algo_name]
     for prime in (5, 101, 7919, 1000003):
         assert algo.factor(prime) is None
+
+
+def test_fermat_lehman_idea_factors_and_edges() -> None:
+    from algorithms.fermat_lehman import FermatLehmanIdea
+
+    algo = ALGORITHMS["idea_fermat_lehman"]
+    assert isinstance(algo, FermatLehmanIdea) and algo.category == "idea"
+    assert algo.factor(1) is None and algo.factor(3) is None
+    assert algo.factor(4) == (2, 2)
+    for n in (15, 77, 49, 101 * 103):
+        res = algo.factor(n)
+        assert res is not None and verify_factors(n, res)
+    for prime in (5, 101, 7919, 1000003):
+        assert algo.factor(prime) is None
+    rng = random.Random(8)
+    for _ in range(3):
+        case = generate_semiprime(bits=32, rng=rng, profile="balanced")
+        res = algo.factor(case.n)
+        assert res is not None and verify_factors(case.n, res)
+
+
+@pytest.mark.skipif("fork" not in mp.get_all_start_methods(), reason="fork context required")
+def test_worker_traceback_is_optional_in_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    def boom(n):
+        raise RuntimeError("boom-test")
+
+    monkeypatch.setattr(ALGORITHMS["fermat"], "factor", boom)
+    base = [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--quiet",
+    ]
+    with_tb = tmp_path / "with_tb"
+    monkeypatch.setattr(sys, "argv", [*base, "--worker-traceback", "--output-dir", str(with_tb)])
+    main()
+    data = json.loads((with_tb / "latest.json").read_text())
+    assert data["config"]["worker_traceback"] is True
+    error = data["results"][0]["error"]
+    assert "Traceback (most recent call last)" in error and "RuntimeError: boom-test" in error
+
+    without_tb = tmp_path / "without_tb"
+    monkeypatch.setattr(sys, "argv", [*base, "--output-dir", str(without_tb)])
+    main()
+    data = json.loads((without_tb / "latest.json").read_text())
+    assert data["config"]["worker_traceback"] is False
+    error = data["results"][0]["error"]
+    assert "Traceback" not in error and error == "RuntimeError: boom-test"
+
+
+def test_markdown_report_names_profile_column_clearly() -> None:
+    failed = CaseResult(
+        algorithm="fermat", category="baseline", profile="balanced", bits=32,
+        sample_index=1, n="15", status="failed", elapsed_sec=0.01, error="Invalid result",
+    )
+    report = build_markdown_report([failed], [32], ["fermat"], ["balanced"], 15.0, 1)
+    assert "| Algorithm | Profil | Bits | Sample | N | Status | Error |" in report
+    assert "## 📊 Profil: `balanced`" in report
+
+
+def test_algorithm_registry_coverage_against_unknown_names() -> None:
+    assert [algo.name for algo in get_algorithms("all")] == list(ALGORITHMS)
+    for name, algo in ALGORITHMS.items():
+        assert get_algorithms(name) == [algo]
+    for bad in ("unknown", "FERMAT", "fermat_v2", "idea_missing", "fermat,unknown"):
+        with pytest.raises(ValueError) as excinfo:
+            get_algorithms(bad)
+        message = str(excinfo.value)
+        unknown = bad.split(",")[-1]
+        assert f"'{unknown}'" in message
+        for name in ALGORITHMS:
+            assert name in message

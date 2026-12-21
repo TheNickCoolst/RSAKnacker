@@ -11,7 +11,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 004 Native C++-Bibliothek beim Start vorladen und Ladezeit getrennt ausweisen
 - [x] 005 Importzeit aller Algorithmen messen und in latest.json schreiben
 - [ ] 006 Batch-Größe im Rho-Batch-GCD systematisch messen
-- [ ] 007 Fermat um Lehman-Multiplikatoren als neue Idee ergänzen
+- [x] 007 Fermat um Lehman-Multiplikatoren als neue Idee ergänzen
 - [x] 008 Python-ECM um Stufe 2 erweitern
 - [x] 009 Pollard p-1 mit mehreren Basen laufen lassen
 - [x] 010 Williams p+1 mit mehreren Startwerten laufen lassen
@@ -40,7 +40,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 030 Speicher- und CPU-Limits im Worker setzen
 - [x] 031 Test: POSIX nutzt den fork-Kontext, Windows den spawn-Kontext
 - [x] 032 Schalter --no-isolation für Debugging ergänzen
-- [ ] 033 Traceback bei Worker-Fehlern optional im JSON speichern
+- [x] 033 Traceback bei Worker-Fehlern optional im JSON speichern
 - [x] 034 Test: Nach Worker-Neustart bleibt kein Kindprozess zurück
 - [ ] 035 Server-Modus mit einem Worker für mehrere CLI-Aufrufe
 - [ ] 036 SimpleQueue gegen die aktuelle Queue-Konfiguration messen
@@ -89,7 +89,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 073 Mermaid-Diagramm für Timeout-Zählung
 - [x] 074 Test: Report enthält Legende und Version
 - [x] 075 Leere Zeilen am Reportende entfernen
-- [ ] 076 Profil-Spalte im Report klar benennen
+- [x] 076 Profil-Spalte im Report klar benennen
 - [x] 077 Große n-Werte in Fehlerlisten kürzen (Anfang und Ende)
 - [ ] 078 Farbige Terminal-Ausgabe optional
 - [x] 079 GITHUB_STEP_SUMMARY nur einmal pro Lauf schreiben
@@ -154,7 +154,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 129 Test: JSON enthält schema_version und runner_version
 - [ ] 130 Test: Worker-Neustart hinterlässt keinen Kindprozess
 - [x] 131 Test: --list-algorithms beendet vor der Messung
-- [ ] 132 Test: Abdeckung der Registry gegen unbekannte Namen
+- [x] 132 Test: Abdeckung der Registry gegen unbekannte Namen
 - [ ] 133 Test-Abdeckung mit coverage messen
 - [ ] 134 Testdauer mit pytest --durations prüfen
 - [ ] 135 Konftest für gemeinsame Fixtures

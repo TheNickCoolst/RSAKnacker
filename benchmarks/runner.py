@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from typing import TYPE_CHECKING
 
 try:
@@ -186,7 +187,7 @@ def _worker_loop(
             try:
                 outcome = _measure(algo_name, n)
             except Exception as exc:
-                results.put((task_id, "error", 0.0, None, f"{type(exc).__name__}: {exc}", None))
+                results.put((task_id, "error", 0.0, None, _format_worker_error(exc), None))
                 continue
             results.put((task_id, *outcome))
     except _WorkerStop:
@@ -223,7 +224,7 @@ def _run_demo_fixture(n: int, timeout: float) -> _Outcome:
     except TimeoutError:
         return "timeout", timeout, None, None, _peak_rss_kb()
     except Exception as exc:
-        return "error", 0.0, None, f"{type(exc).__name__}: {exc}", None
+        return "error", 0.0, None, _format_worker_error(exc), None
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
 
@@ -241,6 +242,13 @@ _WORKER_START_SECONDS: list[float] = []
 _WORKER_MEMORY_LIMIT_MB: int | None = None
 _WORKER_CPU_LIMIT_SEC: int | None = None
 _NO_ISOLATION = False
+_WORKER_TRACEBACK = False
+
+
+def _format_worker_error(exc: Exception) -> str:
+    if _WORKER_TRACEBACK:
+        return "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    return f"{type(exc).__name__}: {exc}"
 
 
 class _WorkerProcess:
@@ -354,7 +362,7 @@ def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
         try:
             return _measure(algo_name, n)
         except Exception as exc:
-            return "error", 0.0, None, f"{type(exc).__name__}: {exc}", None
+            return "error", 0.0, None, _format_worker_error(exc), None
     with _WORKER_LOCK:
         if _WORKER is None:
             _WORKER = _WorkerProcess()
@@ -668,7 +676,7 @@ def build_markdown_report(
     if failed_cases:
         lines.append("## ❌ Fehlgeschlagene Fälle")
         lines.append("")
-        lines.append("| Algorithm | Profile | Bits | Sample | N | Status | Error |")
+        lines.append("| Algorithm | Profil | Bits | Sample | N | Status | Error |")
         lines.append("|---|---|---|---|---|---|---|")
         for r in failed_cases:
             err = _shorten_error(r.error or "").replace("|", "\\|").replace("\n", " ")
@@ -766,7 +774,7 @@ def build_markdown_report(
         if not comparison:
             lines.extend(["*Keine vergleichbaren Fälle.*", ""])
         else:
-            lines.append("| Algorithm | Profile | Bits | Previous | Current | Delta | Factor |")
+            lines.append("| Algorithm | Profil | Bits | Previous | Current | Delta | Factor |")
             lines.append("|---|---|---|---|---|---|---|")
             for row in comparison:
                 prev_s = row.get("previous_sec")
@@ -784,7 +792,7 @@ def build_markdown_report(
             lines.append("")
 
     for prof in profiles:
-        lines.append(f"## 📊 Profile: `{prof}`")
+        lines.append(f"## 📊 Profil: `{prof}`")
         lines.append("")
         header = "| Bits | " + " | ".join(f"`{name}`" for name in algo_names) + " | 🏆 Fastest |"
         sep = "|---|" + "|".join("---" for _ in algo_names) + "|---|"
@@ -969,6 +977,7 @@ def _report_writer(directory: Path, interactive: bool):
 
 def main() -> None:
     global _WORKER_RESTARTS, _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC, _NO_ISOLATION
+    global _WORKER_TRACEBACK
     parser = argparse.ArgumentParser(
         description="Run RSA factorization benchmarks.",
         epilog=CLI_EXAMPLES,
@@ -1010,6 +1019,10 @@ def main() -> None:
     parser.add_argument(
         "--no-isolation", action="store_true",
         help="Run cases in the main process without worker isolation or timeout (debugging).",
+    )
+    parser.add_argument(
+        "--worker-traceback", action="store_true",
+        help="Store the full Python traceback in the JSON error text when a worker case fails.",
     )
     parser.add_argument(
         "--preset", choices=sorted(PRESETS), default=None,
@@ -1078,6 +1091,7 @@ def main() -> None:
     _WORKER_MEMORY_LIMIT_MB = args.memory_limit_mb
     _WORKER_CPU_LIMIT_SEC = args.cpu_limit_sec
     _NO_ISOLATION = args.no_isolation
+    _WORKER_TRACEBACK = args.worker_traceback
     preload_native_library()
     if args.repeat != 1 and not args.demo_2048:
         parser.error("--repeat requires --demo-2048")
@@ -1329,6 +1343,7 @@ def _write_results(
             "memory_limit_mb": args.memory_limit_mb,
             "cpu_limit_sec": args.cpu_limit_sec,
             "no_isolation": args.no_isolation,
+            "worker_traceback": args.worker_traceback,
         },
         "environment": {
             "runner_version": RUNNER_VERSION,

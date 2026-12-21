@@ -20,6 +20,7 @@ from algorithms.cpp_factorizers import (
 )
 from algorithms.ecm import ECMFactorizer
 from algorithms.fermat import FermatFactorizer
+from algorithms.fermat_lehman import FermatLehmanIdea
 from algorithms.hybrid_idea_v1 import HybridPortfolioIdeaV1
 from algorithms.pollard_p1 import PollardPMinusOneFactorizer
 from algorithms.pollard_rho import PollardRhoFactorizer
@@ -31,6 +32,7 @@ from algorithms.williams_p_plus_1 import WilliamsPPlusOneFactorizer
 ALGORITHMS: dict[str, Factorizer] = {
     "trial_division": TrialDivisionFactorizer(),
     "fermat": FermatFactorizer(),
+    "idea_fermat_lehman": FermatLehmanIdea(),
     "pollard_rho": PollardRhoFactorizer(),
     "pollard_p1": PollardPMinusOneFactorizer(),
     "williams_p1": WilliamsPPlusOneFactorizer(),
