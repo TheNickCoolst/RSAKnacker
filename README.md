@@ -118,6 +118,7 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--algorithms` lehnt doppelte Namen ab.
 - `--dry-run` erzeugt die Testserie und zeigt die Fälle, ohne zu messen.
 - `--quiet` unterdrückt die Einzelzeilen und den Report auf dem Terminal.
+- `--jobs N` rechnet Fälle parallel mit N Arbeitsprozessen (Standard: 1). Werte über 1 markiert der Report als `parallel` und weist darauf hin, dass Einzelmessungen verfälscht werden. `--demo-2048` läuft weiter seriell.
 
 ### Report-Symbole
 

@@ -448,6 +448,46 @@ def test_cli_list_algorithms_skips_measurement(
     assert len(capsys.readouterr().out.splitlines()) == len(ALGORITHMS)
 
 
+def test_cli_parallel_jobs_matches_sequential(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    base = [
+        "runner", "--bits", "32,40", "--algorithms", "fermat,pollard_rho",
+        "--samples", "1", "--timeout", "5", "--quiet",
+    ]
+    monkeypatch.setattr(sys, "argv", base + ["--output-dir", str(tmp_path / "seq")])
+    main()
+    monkeypatch.setattr(sys, "argv", base + ["--jobs", "2", "--output-dir", str(tmp_path / "par")])
+    main()
+    seq = json.loads((tmp_path / "seq" / "latest.json").read_text())
+    par = json.loads((tmp_path / "par" / "latest.json").read_text())
+    assert seq["config"]["parallel"] is False and seq["config"]["jobs"] == 1
+    assert par["config"]["parallel"] is True and par["config"]["jobs"] == 2
+
+    def key(row: dict) -> tuple[str, str, int, int, int]:
+        return (row["algorithm"], row["profile"], row["bits"], row["sample_index"], row["run_index"])
+
+    def summary(rows: list[dict]) -> list[tuple]:
+        return sorted((key(row), row["n"], row["status"], row["factors"]) for row in rows)
+
+    assert summary(par["results"]) == summary(seq["results"])
+    assert len(par["results"]) == 4 and all(row["status"] == "ok" for row in par["results"])
+    assert "Parallel=`2 workers`" in (tmp_path / "par" / "summary.md").read_text()
+    assert "Parallel=" not in (tmp_path / "seq" / "summary.md").read_text()
+
+
+def test_cli_rejects_parallel_jobs_below_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--jobs", "0", "--dry-run"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+
+
+def test_markdown_report_shows_parallel_when_enabled() -> None:
+    report = build_markdown_report([], [32], ["fermat"], ["balanced"], 15.0, 1, jobs=2, parallel=True)
+    assert "Parallel=`2 workers`" in report and "timings may be distorted" in report
+    assert "Parallel=" not in build_markdown_report([], [32], ["fermat"], ["balanced"], 15.0, 1)
+
+
 def test_markdown_report_without_successes_and_timeout_counts() -> None:
     timeout = CaseResult(
         algorithm="fermat", category="baseline", profile="balanced", bits=32,

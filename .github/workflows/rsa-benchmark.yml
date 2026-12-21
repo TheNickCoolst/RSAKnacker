@@ -94,19 +94,24 @@ jobs:
       - name: Verify all 19 algorithms (pytest)
         run: timeout 180 python3 -m pytest -v
 
-      - name: Benchmark smoke check (quick preset)
+      - name: Benchmark smoke check (quick preset, 2 parallel workers)
         run: |
           timeout 120 python3 -m benchmarks.runner --preset quick \
-            --algorithms fermat,pollard_rho --samples 1 --timeout 10 --quiet \
+            --algorithms fermat,pollard_rho --samples 1 --timeout 10 --jobs 2 --quiet \
             --output-dir results-smoke
           python3 - <<'PY'
           import json
+          from pathlib import Path
           with open("results-smoke/latest.json", encoding="utf-8") as fh:
               data = json.load(fh)
           assert data["config"]["preset"] == "quick"
           assert data["config"]["bits"] == [32, 40, 48, 56]
+          assert data["config"]["parallel"] is True
+          assert data["config"]["jobs"] == 2
           assert data["results"] and all(row["status"] == "ok" for row in data["results"])
-          print(f"benchmark check ok: {len(data['results'])} cases with preset quick")
+          report = Path("results-smoke/summary.md").read_text(encoding="utf-8")
+          assert "Parallel=`2 workers`" in report
+          print(f"benchmark check ok: {len(data['results'])} cases with preset quick and 2 workers")
           PY
 
   dependency-review:
