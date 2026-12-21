@@ -7,6 +7,7 @@ import atexit
 import csv
 import io
 import json
+import math
 import os
 import platform
 import queue
@@ -24,10 +25,12 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from typing import TextIO
 
 from algorithms import ALGORITHMS, IMPORT_TIME_SEC, get_algorithms
 from algorithms.cpp_factorizers import native_status, preload_native_library
 from benchmarks.dataset import BenchmarkCase, generate_suite
+from benchmarks.log import configure_logging, get_logger
 from benchmarks.reporting import _COLOR_CODES as _COLOR_CODES
 from benchmarks.reporting import _REPORT_STRINGS as _REPORT_STRINGS
 from benchmarks.reporting import (
@@ -86,6 +89,8 @@ examples:
   python3 -m benchmarks.runner --bits 32 --algorithms fermat --no-isolation
   python3 -m benchmarks.runner --compare results/latest.json
   python3 -m benchmarks.runner --leaderboard-sort max_bits --memory-limit-mb 512
+  python3 -m benchmarks.runner --bits "32,40" --algorithms fermat --verbose
+  echo '{"n": 10403, "algorithms": ["fermat"], "timeout": 5}' | python3 -m benchmarks.runner --worker
 """
 
 _WORKER_START_SECONDS: list[float] = []
@@ -143,6 +148,7 @@ class _WorkerProcess:
                 break
         self.startup_sec = time.perf_counter() - started
         _WORKER_START_SECONDS.append(self.startup_sec)
+        get_logger().debug("Started isolated worker in %.3fs (pid=%s)", self.startup_sec, self._proc.pid)
 
     def is_alive(self) -> bool:
         return self._proc.is_alive()
@@ -230,6 +236,7 @@ def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
         outcome = _WORKER.run(algo_name, n, timeout)
         if outcome[0] == STATUS_TIMEOUT or not _WORKER.is_alive():
             reason = STATUS_TIMEOUT if outcome[0] == STATUS_TIMEOUT else "crash"
+            get_logger().debug("Restarting isolated worker (%s) after %s", reason, algo_name)
             _WORKER.stop()
             _WORKER = None
             _WORKER_RESTARTS += 1
@@ -376,6 +383,101 @@ def _interactive_encoder():
     return orjson.dumps
 
 
+def _parse_worker_request(payload: object, default_timeout: float) -> tuple[int, list[str], float]:
+    """Validate one JSON request for the persistent --worker server mode."""
+    if not isinstance(payload, dict):
+        raise ValueError("request must be a JSON object")
+    raw_n = payload.get("n")
+    if isinstance(raw_n, bool):
+        raise ValueError("n must be an integer >= 4")
+    if isinstance(raw_n, int):
+        n = raw_n
+    elif isinstance(raw_n, str) and raw_n.strip().isdigit():
+        n = int(raw_n.strip())
+    else:
+        raise ValueError("n must be an integer >= 4")
+    if n < 4:
+        raise ValueError("n must be >= 4")
+    raw_algorithms = payload.get("algorithms", "all")
+    if isinstance(raw_algorithms, str):
+        raw_names = [name.strip() for name in raw_algorithms.split(",") if name.strip()]
+        selection = raw_algorithms
+    elif isinstance(raw_algorithms, list) and raw_algorithms and all(isinstance(item, str) for item in raw_algorithms):
+        raw_names = [item.strip() for item in raw_algorithms]
+        selection = ",".join(raw_names)
+    else:
+        raise ValueError("algorithms must be 'all', a comma-separated string or a non-empty list of names")
+    if raw_names and selection.strip().lower() != "all":
+        duplicates = sorted({name for name in raw_names if raw_names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"algorithms has duplicate names: {', '.join(duplicates)}")
+    names = [algo.name for algo in get_algorithms(selection)]
+    raw_timeout = payload.get("timeout", default_timeout)
+    if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)):
+        raise ValueError("timeout must be a positive number")
+    timeout = float(raw_timeout)
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be a positive number")
+    return n, names, timeout
+
+
+def _run_worker_server(stdin: TextIO, stdout: TextIO, default_timeout: float) -> int:
+    """Serve JSON-line requests with one persistent isolated worker process.
+
+    Each input line is a JSON object: ``{"id": ..., "n": int, "algorithms":
+    "all" | [names], "timeout": seconds}``. ``id`` and ``timeout`` are optional;
+    the CLI ``--timeout`` is the default. Each response is one JSON line with
+    ``ok``, ``results``, ``worker_restarts`` and ``worker_pid`` (or ``error``).
+    A timeout or crash replaces the worker before the next request.
+    """
+    while True:
+        raw_line = stdin.readline()
+        if raw_line == "":
+            return 0
+        line = raw_line.strip()
+        if not line:
+            continue
+        request_id: object = None
+        try:
+            try:
+                payload = json.loads(line)
+            except ValueError as exc:
+                raise ValueError(f"invalid JSON: {exc}") from exc
+            if isinstance(payload, dict):
+                request_id = payload.get("id")
+            n, names, timeout = _parse_worker_request(payload, default_timeout)
+            rows: list[dict[str, object]] = []
+            for name in names:
+                status, elapsed, factors, error, peak_rss_kb = _run_isolated(name, n, timeout)
+                rows.append(
+                    {
+                        "algorithm": name,
+                        "status": status,
+                        "elapsed_sec": elapsed,
+                        "factors": factors,
+                        "error": error,
+                        "peak_rss_kb": peak_rss_kb,
+                    }
+                )
+            worker = _WORKER
+            response: dict[str, object] = {
+                "id": request_id,
+                "ok": True,
+                "n": str(n),
+                "results": rows,
+                "worker_restarts": _WORKER_RESTARTS,
+                "worker_pid": worker._proc.pid if worker is not None else None,
+            }
+            get_logger().debug("Answered worker request %r for n=%s", request_id, n)
+        except ValueError as exc:
+            response = {"id": request_id, "ok": False, "error": str(exc)}
+        except Exception as exc:
+            get_logger().debug("Worker request %r failed", request_id, exc_info=True)
+            response = {"id": request_id, "ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        stdout.write(json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n")
+        stdout.flush()
+
+
 def main() -> None:
     """Parse CLI arguments and run the benchmark, report writer and output files."""
     global _WORKER_RESTARTS, _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC, _NO_ISOLATION
@@ -460,6 +562,11 @@ def main() -> None:
         help="Store the full Python traceback in the JSON error text when a worker case fails.",
     )
     parser.add_argument(
+        "--worker",
+        action="store_true",
+        help="Read JSON-line requests from stdin and answer each with one JSON line using one persistent worker.",
+    )
+    parser.add_argument(
         "--preset",
         choices=sorted(PRESETS),
         default=None,
@@ -488,7 +595,11 @@ def main() -> None:
         action="store_true",
         help="Generate the test suite and print its cases without running measurements.",
     )
-    parser.add_argument("--quiet", action="store_true", help="Suppress per-case lines and the report on stdout.")
+    verbosity = parser.add_mutually_exclusive_group()
+    verbosity.add_argument("--quiet", action="store_true", help="Suppress per-case lines and the report on stdout.")
+    verbosity.add_argument(
+        "--verbose", action="store_true", help="Log extra worker and preparation details for debugging."
+    )
     parser.add_argument("--csv", action="store_true", help="Also write results.csv with one row per case.")
     parser.add_argument(
         "--compact-json",
@@ -508,10 +619,12 @@ def main() -> None:
         help="List all registered algorithms with category and description, then exit.",
     )
     args = parser.parse_args()
+    configure_logging(quiet=args.quiet or args.worker, verbose=args.verbose and not args.worker)
+    logger = get_logger()
 
     if args.list_algorithms:
         for algo in get_algorithms("all"):
-            print(f"{algo.name:22s} {algo.category:8s} {algo.description}")
+            logger.info("%-22s %-8s %s", algo.name, algo.category, algo.description)
         return
     _WORKER_RESTARTS = 0
     for key in _WORKER_RESTART_REASONS:
@@ -536,6 +649,17 @@ def main() -> None:
     _NO_ISOLATION = args.no_isolation
     _WORKER_TRACEBACK = args.worker_traceback
     preload_native_library()
+    logger.debug("Native library: %s", native_status())
+    if args.worker:
+        if args.demo_2048 or args.interactive or args.repeat != 1:
+            parser.error("--worker cannot be combined with --demo-2048, --repeat or --interactive")
+        try:
+            _run_worker_server(sys.stdin, sys.stdout, args.timeout)
+        except KeyboardInterrupt:
+            logger.error("Aborted.")
+        finally:
+            _shutdown_worker()
+        return
     if args.repeat != 1 and not args.demo_2048:
         parser.error("--repeat requires --demo-2048")
     if args.interactive and not args.demo_2048:
@@ -583,6 +707,7 @@ def main() -> None:
             parser.error(f"--algorithms has duplicate names: {', '.join(duplicates)}")
     algo_names = [a.name for a in get_algorithms(args.algorithms)]
     profiles = ["balanced", "close_primes", "smooth", "unbalanced"] if args.profile == "all" else [args.profile]
+    logger.debug("Resolved algorithms: %s", ", ".join(algo_names))
     prep_start = time.perf_counter()
     use_fixtures = args.demo_2048 and args.seed == 42 and 1 <= args.samples <= 3
     cases: Sequence[BenchmarkCase]
@@ -604,7 +729,7 @@ def main() -> None:
     else:
 
         def show_generation_progress(done: int, total: int) -> None:
-            print(f"Erzeuge Fall {done} von {total}", flush=True)
+            logger.info("Erzeuge Fall %d von %d", done, total)
 
         cases = generate_suite(
             bit_sizes=bit_sizes,
@@ -615,13 +740,17 @@ def main() -> None:
             progress=None if args.quiet or args.dry_run else show_generation_progress,
         )
     prep_seconds = time.perf_counter() - prep_start
+    logger.debug("Prepared %d cases in %s", len(cases), _format_duration(prep_seconds))
 
     if args.dry_run:
         for case in cases:
-            print(f"[{case.profile} | {case.bits:3d}-bit | #{case.sample_index}] n={case.n}")
-        print(
-            f"Dry run: {len(cases)} cases, {len(algo_names)} algorithms, "
-            f"timeout {args.timeout:g}s, preparation {_format_duration(prep_seconds)}"
+            logger.info("[%s | %3d-bit | #%d] n=%s", case.profile, case.bits, case.sample_index, case.n)
+        logger.info(
+            "Dry run: %d cases, %d algorithms, timeout %gs, preparation %s",
+            len(cases),
+            len(algo_names),
+            args.timeout,
+            _format_duration(prep_seconds),
         )
         return
 
@@ -634,7 +763,7 @@ def main() -> None:
                     results = _run_cases(args, bit_sizes, algo_names, profiles, cases, timed)
             except KeyboardInterrupt:
                 _shutdown_worker()
-                print("\nAbgebrochen.", file=sys.stderr, flush=True)
+                logger.error("Aborted.")
                 return
             md_report = _write_results(
                 args,
@@ -656,9 +785,7 @@ def main() -> None:
             if not args.interactive:
                 return
             duration = _format_duration(time.perf_counter() - start)
-            print(
-                f"Testserie inklusive Berichten in {duration} abgeschlossen. Enter wiederholt, q beendet.", flush=True
-            )
+            logger.info("Testserie inklusive Berichten in %s abgeschlossen. Enter wiederholt, q beendet.", duration)
             try:
                 if input().strip():
                     return
@@ -721,11 +848,17 @@ def _run_cases(
                         res = run_single_case(algo.name, algo.category, case, timeout=args.timeout, demo_fixture=timed)
                         res.run_index = run_index
                         if not args.quiet and (not args.interactive or res.status != STATUS_OK):
-                            print(
-                                f"Fall {progress} von {total_cases} | "
-                                f"[{label}{prof} | {bits:3d}-bit | #{case.sample_index}] "
-                                f"{algo.name:22s} -> {_format_progress_status(res.status, args.color)} ({_format_duration(res.elapsed_sec)})",
-                                flush=True,
+                            get_logger().info(
+                                "Fall %d von %d | [%s%s | %3d-bit | #%d] %-22s -> %s (%s)",
+                                progress,
+                                total_cases,
+                                label,
+                                prof,
+                                bits,
+                                case.sample_index,
+                                algo.name,
+                                _format_progress_status(res.status, args.color),
+                                _format_duration(res.elapsed_sec),
                             )
                         results.append(res)
                         algo_bit_results.append(res)
@@ -778,11 +911,16 @@ def _run_cases_parallel(
             peak_rss_kb=peak_rss_kb,
         )
         if not args.quiet and not args.interactive:
-            print(
-                f"Fall {progress} von {total_cases} | "
-                f"[parallel {prof} | {bits:3d}-bit | #{case.sample_index}] "
-                f"{name:22s} -> {_format_progress_status(res.status, args.color)} ({_format_duration(elapsed)})",
-                flush=True,
+            get_logger().info(
+                "Fall %d von %d | [parallel %s | %3d-bit | #%d] %-22s -> %s (%s)",
+                progress,
+                total_cases,
+                prof,
+                bits,
+                case.sample_index,
+                name,
+                _format_progress_status(res.status, args.color),
+                _format_duration(elapsed),
             )
         results.append(res)
     return results
@@ -812,7 +950,7 @@ def _write_results(
     #   config           object CLI inputs: input_source, dataset_cache, bits,
     #                          algorithms, preset, parallel, jobs, profile, timeout,
     #                          samples, repeat, seed, warmup, leaderboard_sort, lang,
-    #                          color, memory/cpu limits, isolation and traceback flags.
+    #                          color, verbose, memory/cpu limits, isolation and traceback flags.
     #   environment      object Runner, Python, CPU, worker and native-library data.
     #   results          list   one object per measured case: algorithm, category,
     #                          profile, bits, sample_index, run_index, n, status,
@@ -840,6 +978,7 @@ def _write_results(
             "leaderboard_sort": args.leaderboard_sort,
             "lang": args.lang,
             "color": args.color,
+            "verbose": args.verbose,
             "memory_limit_mb": args.memory_limit_mb,
             "cpu_limit_sec": args.cpu_limit_sec,
             "no_isolation": args.no_isolation,
@@ -907,8 +1046,9 @@ def _write_results(
             "\n" + report_text["prep_note"].format(source=source, duration=_format_duration(prep_seconds)) + "\n"
         )
     write_report("summary.md", md_report.encode("utf-8"))
+    get_logger().debug("Wrote latest.json and summary.md to %s", args.output_dir)
     if not args.quiet:
-        print("\n" + md_report)
+        get_logger().info("\n%s", md_report)
     return md_report
 
 

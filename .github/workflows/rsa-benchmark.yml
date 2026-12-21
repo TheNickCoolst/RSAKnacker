@@ -100,6 +100,15 @@ jobs:
           g++ -O3 -march=native -flto -funroll-loops -pthread -std=c++20 native/fast_factor.cpp -o native/fast_factor
           ls -lh native/libfast_factor.so native/fast_factor
 
+      - name: Upload native library artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-library-py${{ matrix.python-version }}
+          path: |
+            native/libfast_factor.so
+            native/fast_factor
+          retention-days: 14
+
       - name: Install Python dependencies
         run: |
           python3 --version
@@ -163,6 +172,63 @@ jobs:
       - name: Review dependency changes
         uses: actions/dependency-review-action@v5
 
+  pr-benchmark:
+    name: benchmark diff
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout pull request merge commit (read-only, full history)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Run baseline benchmark on main
+        run: |
+          git worktree add --detach baseline "${{ github.event.pull_request.base.sha }}"
+          cd baseline
+          python3 -m benchmarks.runner --preset quick \
+            --algorithms fermat,pollard_rho,trial_division --samples 1 --timeout 10 --jobs 2 --quiet \
+            --output-dir ../baseline-results
+
+      - name: Run pull request benchmark
+        run: |
+          python3 -m benchmarks.runner --preset quick \
+            --algorithms fermat,pollard_rho,trial_division --samples 1 --timeout 10 --jobs 2 --quiet \
+            --output-dir results
+
+      - name: Build benchmark diff against main
+        id: diff
+        run: |
+          python3 -m benchmarks.benchmark_diff baseline-results/latest.json results/latest.json \
+            --previous-label main --current-label PR \
+            --markdown benchmark-diff.md \
+            --github-env "$GITHUB_OUTPUT" \
+            --threshold 2.0
+
+      - name: Publish benchmark diff to job summary
+        run: cat benchmark-diff.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment benchmark diff on pull request
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file benchmark-diff.md --edit-last --create-if-none \
+            || gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file benchmark-diff.md
+
   benchmark:
     name: benchmark
     if: github.event_name != 'pull_request'
@@ -189,6 +255,15 @@ jobs:
           g++ -O3 -march=native -flto -funroll-loops -pthread -std=c++20 -shared -fPIC -DBUILD_SHARED_LIB native/fast_factor.cpp -o native/libfast_factor.so
           g++ -O3 -march=native -flto -funroll-loops -pthread -std=c++20 native/fast_factor.cpp -o native/fast_factor
           ls -lh native/libfast_factor.so native/fast_factor
+
+      - name: Upload native library artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-library
+          path: |
+            native/libfast_factor.so
+            native/fast_factor
+          retention-days: 30
 
       - name: Install Python dependencies
         run: |

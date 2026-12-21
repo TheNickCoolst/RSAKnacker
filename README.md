@@ -36,6 +36,10 @@ Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und
 
 Der Test-Job läuft bei Pull Requests und bei Push auf `main` mit Python `3.12` und `3.13`. Beide Jobs nutzen den pip-Cache (`cache: "pip"`) und minimale Rechte (`contents: read`). Der manuell wählbare Input `preset` unterstützt `quick`, `standard`, `extreme` und `demo-2048`; eigene `bits` haben Vorrang.
 
+Der Workflow speichert die gebaute Native-Bibliothek (`native/libfast_factor.so` und `native/fast_factor`) als Artefakt (`native-library-py3.12`/`py3.13` in der Test-Matrix, `native-library` im Benchmark-Job).
+
+Bei Pull Requests läuft zusätzlich der Job `benchmark diff`. Er misst das schnelle Preset auf `main` (Baseline) und auf dem PR, vergleicht beide Läufe mit `benchmarks.benchmark_diff` und veröffentlicht die Diff-Tabelle in der Job-Summary. Auf PRs aus demselben Repository schreibt er das Ergebnis als Kommentar in den PR; auf fremden Forks überspringt er den Kommentar, weil der Tokens dort keine Schreibrechte hat. Eine Warnung (`::warning::`) erscheint, wenn ein Fall mindestens 2× langsamer ist als die Baseline (ab 0,005 s Baseline-Median) oder sich sein Status verschlechtert. Die Warnung blockiert den Merge nicht; die PR-Rechte bleiben auf `contents: read` plus `pull-requests: write` im Diff-Job begrenzt.
+
 ### 2048-Bit-Labortest lokal ausführen
 
 ```bash
@@ -187,7 +191,9 @@ flowchart LR
 - `benchmarks/dataset.py`: deterministische Testfall-Erzeugung, Miller-Rabin-Test und JSON-Cache.
 - `benchmarks/runner.py`: CLI, Ablaufsteuerung, isolierter Arbeitsprozess mit Queue und Neustart; re-exportiert die alten Symbole für Tests.
 - `benchmarks/worker.py`: Worker-Schleife, Zeitlimits, Demo-Timer, Messung und Fehlerformatierung.
+- `benchmarks/log.py`: Logging-Setup (`--quiet`/`--verbose`), Info-Ausgabe auf `stdout`, Warnungen und Fehler auf `stderr`.
 - `benchmarks/reporting.py`: Statistik, Formatierung, CSV/JSON-Hilfen, Farbausgabe und Markdown-Report.
+- `benchmarks/benchmark_diff.py`: Markdown-Diff, Regressionswarnungen und GitHub-Ausgaben für den PR-Benchmark-Job.
 - `benchmarks/status.py`: gemeinsame Status-Konstanten (`ok`, `timeout`, `failed`, `error`).
 - `benchmarks/compare_runs.py`: lokaler Vergleich zweier `latest.json`-Läufe mit Speedup- und Status-Diff.
 - `tests/`: Unit- und Eigenschaftstests; `tests/conftest.py` enthält gemeinsame Fixtures.
@@ -261,7 +267,16 @@ Der Lauf schreibt zusätzlich `results/latest.json` und den vollständigen `resu
 - `--version` zeigt die Runner-Version.
 - `--algorithms` lehnt doppelte Namen ab.
 - `--dry-run` erzeugt die Testserie und zeigt die Fälle, ohne zu messen.
-- `--quiet` unterdrückt die Einzelzeilen und den Report auf dem Terminal.
+- `--quiet` unterdrückt die Einzelzeilen und den Report auf dem Terminal. Fehler und Warnungen gehen weiter auf `stderr`.
+- `--verbose` gibt zusätzliche Debug-Zeilen aus (`benchmarks/log.py`), etwa aufgelöste Algorithmen, Vorbereitungszeit, Worker-Start und Ausgabedateien. `--quiet` und `--verbose` schließen sich gegenseitig aus.
+- `--worker` startet einen langlebigen Server-Modus: Der Runner liest JSON-Zeilen von `stdin` und antwortet je Zeile mit einer JSON-Zeile auf `stdout`. Ein isolierter Arbeitsprozess bleibt über mehrere Aufträge bestehen. Ein Timeout oder Absturz startet den nächsten Worker neu. Jede Anfrage hat die Form `{"id": 1, "n": 10403, "algorithms": ["fermat"], "timeout": 5}` (`id` und `timeout` sind optional; `algorithms` akzeptiert `all`, eine kommagetrennte Zeichenkette oder eine Liste). Die Antwort enthält `ok`, `results`, `worker_restarts`, `worker_pid` oder `error`.
+
+```bash
+printf '%s\n' '{"id": 1, "n": 10403, "algorithms": ["fermat"], "timeout": 5}' \
+  | python3 -m benchmarks.runner --worker
+```
+
+- Fehlermeldungen und Abbruchmeldungen (`Aborted.`) sind einheitlich auf Englisch.
 - `--jobs N` rechnet Fälle parallel mit N Arbeitsprozessen (Standard: 1). Werte über 1 markiert der Report als `parallel` und weist darauf hin, dass Einzelmessungen verfälscht werden. `--demo-2048` läuft weiter seriell.
 - `--csv` schreibt zusätzlich `results.csv` mit einer Zeile pro Fall.
 - `--compact-json` schreibt `latest.json` ohne Einrückung und spart dadurch Platz.
@@ -325,8 +340,10 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 
 ### Dateien
 
-- `benchmarks/runner.py`: CLI, Ablaufsteuerung, Worker-Prozess, JSON- und Markdown-Ausgabe.
+- `benchmarks/runner.py`: CLI, Ablaufsteuerung, Worker-Prozess, `--worker`-Server-Modus, JSON- und Markdown-Ausgabe.
 - `benchmarks/worker.py`: Worker-Schleife, Messung, Limits und Demo-Timer.
+- `benchmarks/log.py`: Logging-Setup für `--quiet`/`--verbose`.
+- `benchmarks/benchmark_diff.py`: Diff gegen eine Baseline und Regressionswarnungen für PR-Kommentare.
 - `benchmarks/reporting.py`: Statistik, Formatierung und Berichte.
 - `benchmarks/status.py`: gemeinsame Status-Konstanten für Runner, Worker und Vergleich.
 - `benchmarks/dataset.py`: Testfall-Erzeugung und Primzahltest.
