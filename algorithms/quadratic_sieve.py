@@ -203,7 +203,7 @@ class QuadraticSieveFactorizer(Factorizer):
             used_size = block_size
             found_relation = False
             sieve = [0.0] * used_size
-            for p, p_roots, lp in zip(factor_base, roots, log_primes):
+            for p, p_roots, lp in zip(factor_base, roots, log_primes, strict=True):
                 for r in p_roots:
                     offset = (r - (root + start)) % p
                     for idx in range(offset, used_size, p):

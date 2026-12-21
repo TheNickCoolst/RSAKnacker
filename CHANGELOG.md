@@ -4,6 +4,9 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- `pyproject.toml` mit Regeln für `ruff` und `mypy` ergänzt; Lint- und Typ-Hinweise ohne Verhaltensänderung bereinigt; Makefile um `lint` und `typecheck` erweitert und README aktualisiert.
+- Lokaler Slop-Guard-Pre-Commit-Hook über `scripts/install_hooks.sh` und Makefile-Ziel `hooks` ergänzt.
+- Workflow-Rechte geprüft: `contents: read` als Standard, Schreibrechte nur gezielt für Auto-Merge und CodeQL.
 - `benchmarks/runner.py` in `benchmarks/worker.py` und `benchmarks/reporting.py` aufgeteilt; alte Symbole bleiben über `benchmarks.runner` importierbar.
 - Abhängigkeiten getrennt: `requirements.txt` (Laufzeit, exakt gepinnt) und `requirements-dev.txt` (Entwicklung, exakt gepinnt); Makefile um `install` und `install-dev` ergänzt.
 - `CHANGELOG.md` angelegt.

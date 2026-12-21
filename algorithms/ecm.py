@@ -128,7 +128,7 @@ class ECMFactorizer(Factorizer):
                     return g, n // g
             else:
                 continue
-            g = _ecm_stage2(n, x, z, a24, stage2_primes)
-            if g is not None:
-                return g, n // g
+            stage2_factor = _ecm_stage2(n, x, z, a24, stage2_primes)
+            if stage2_factor is not None:
+                return stage2_factor, n // stage2_factor
         return None

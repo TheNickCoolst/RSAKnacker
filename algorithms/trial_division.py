@@ -23,6 +23,7 @@ of candidate checks. 9699690 is not worth the start cost for this benchmark.
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 from algorithms.base import Factorizer
 
@@ -54,9 +55,9 @@ def _build_wheel(primes: tuple[int, ...]) -> tuple[int, tuple[int, ...], int]:
     residues.sort()
     candidates = [r for r in residues if r > 1]
     first = candidates[0]
-    steps = tuple(b - a for a, b in zip(candidates, candidates[1:]))
+    steps = tuple(b - a for a, b in pairwise(candidates))
     wrap = modulus + first - candidates[-1]
-    return first, steps + (wrap,), modulus
+    return first, (*steps, wrap), modulus
 
 
 _WHEEL_FIRST, _WHEEL_STEPS, _WHEEL_MODULUS = _build_wheel(WHEEL_PRIMES)

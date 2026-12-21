@@ -91,6 +91,12 @@ jobs:
           python3 --version
           python3 -m pip install --quiet -r requirements-dev.txt
 
+      - name: Lint (ruff)
+        run: python3 -m ruff check .
+
+      - name: Typecheck (mypy)
+        run: python3 -m mypy
+
       - name: Verify all algorithms (pytest)
         run: timeout 180 python3 -m pytest -v
 
@@ -159,6 +165,12 @@ jobs:
         run: |
           python3 --version
           python3 -m pip install --quiet -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: python3 -m ruff check .
+
+      - name: Typecheck (mypy)
+        run: python3 -m mypy
 
       - name: Verify all algorithms (pytest with 180s timeout)
         run: timeout 180 python3 -m pytest -v

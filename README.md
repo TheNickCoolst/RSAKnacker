@@ -97,16 +97,39 @@ python3 -m pip install -r requirements-dev.txt
 python3 -m pytest -q
 ```
 
-`requirements.txt` enthält nur die Laufzeitabhängigkeit `orjson` (exakt gepinnt). `requirements-dev.txt` ergänzt `pytest` in gepinnter Version.
+`requirements.txt` enthält nur die Laufzeitabhängigkeit `orjson` (exakt gepinnt). `requirements-dev.txt` ergänzt `pytest`, `ruff` und `mypy` in gepinnter Version.
 
-Tests, Benchmark und Slop-Guard über das Makefile:
+Tests, Lint, Typprüfung, Benchmark und Slop-Guard über das Makefile:
 
 ```bash
 make install-dev
 make test
+make lint
+make typecheck
 make bench
 make guard
+make hooks
 ```
+
+### Lint, Typprüfung und lokaler Pre-Commit-Hook
+
+Die Regeln stehen in `pyproject.toml`:
+
+```bash
+python3 -m ruff check .
+python3 -m mypy
+```
+
+- `ruff` prüft `E`, `F`, `I`, `UP`, `B`, `SIM`, `C4` und `RUF`. Zeilenlänge (`E501`) und deutsche Typografie (`RUF001`–`RUF003`) sind bewusst ausgeklammert; `algorithms/__init__.py` darf wegen der Importzeitmessung `E402` auslösen.
+- `mypy` prüft `algorithms/`, `benchmarks/`, `tests/` und `.github/scripts/slop_guard.py` mit `check_untyped_defs`, `warn_unused_ignores` und `no_implicit_optional`. Für die optionale Bibliothek `orjson` fehlt eine Stub-Datei; sie ist in `pyproject.toml` als optionales Modul eingetragen.
+
+Der lokale Pre-Commit-Hook installiert und startet den Slop-Guard vor jedem Commit:
+
+```bash
+make hooks
+```
+
+Das Skript `scripts/install_hooks.sh` legt `.git/hooks/pre-commit` an. Der Hook prüft alle Änderungen gegen `HEAD` mit `.github/scripts/slop_guard.py --base HEAD` und blockiert Commits bei Slop-Guard-Fehlern. Zum Entfernen löschst du `.git/hooks/pre-commit`.
 
 Zwei Benchmark-JSON-Läufe lokal vergleichen (Speedup, Delta und Status-Änderungen):
 
@@ -148,7 +171,10 @@ Der Guard prüft geänderte Zeilen, explizite Dateien oder alle Dateien. Fehler 
 - `benchmarks/reporting.py`: Statistik, Formatierung, CSV/JSON-Hilfen, Farbausgabe und Markdown-Report.
 - `benchmarks/compare_runs.py`: lokaler Vergleich zweier `latest.json`-Läufe mit Speedup- und Status-Diff.
 - `tests/`: Unit- und Eigenschaftstests; `tests/conftest.py` enthält gemeinsame Fixtures.
-- `Makefile`: Ziele `install`, `install-dev`, `test`, `bench` und `guard` für lokale Abläufe.
+- `Makefile`: Ziele `install`, `install-dev`, `test`, `lint`, `typecheck`, `bench`, `guard` und `hooks` für lokale Abläufe.
+- `pyproject.toml`: Regeln für `ruff` und `mypy`.
+- `scripts/install_hooks.sh`: installiert den lokalen Slop-Guard-Pre-Commit-Hook.
+- `.github/workflows/`: minimal berechtigte Workflows (`contents: read`, gezielte Schreibrechte nur für Auto-Merge und CodeQL).
 
 ### Beispielausgabe `--preset quick`
 
@@ -289,8 +315,10 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `native/fast_factor.cpp`: C++20-Kern.
 - `tests/`: Unit-Tests.
 - `requirements.txt`: gepinnte Laufzeitabhängigkeit (`orjson`).
-- `requirements-dev.txt`: gepinnte Entwicklungsabhängigkeiten (`pytest` und `requirements.txt`).
-- `Makefile`: Ziele `install`, `install-dev`, `test`, `bench`, `guard`.
+- `requirements-dev.txt`: gepinnte Entwicklungsabhängigkeiten (`pytest`, `ruff`, `mypy` und `requirements.txt`).
+- `Makefile`: Ziele `install`, `install-dev`, `test`, `lint`, `typecheck`, `bench`, `guard`, `hooks`.
+- `pyproject.toml`: Regeln für `ruff` und `mypy`.
+- `scripts/install_hooks.sh`: installiert den lokalen Slop-Guard-Pre-Commit-Hook.
 - `CHANGELOG.md`: knappe Änderungsübersicht nach PRs.
 - `IDEAS.md`: Liste der Verbesserungsideen.
 
