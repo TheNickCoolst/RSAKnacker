@@ -134,6 +134,7 @@ def test_markdown_report_contains_leaderboard_chart_and_extrapolation() -> None:
     assert "# 🔐 RSAKnacker" in report
     assert "Algorithm Leaderboard" in report
     assert "`fermat`" in report and "`pollard_rho`" in report
+    assert "✅ 0.01 s" in report and "✅ 0.02 s" in report
     assert "```mermaid" in report
     assert "RSA-2048 Extrapolation" in report
     assert "2048-Bit-Labortest" not in report
@@ -147,7 +148,7 @@ def test_markdown_report_adds_2048_note_and_marks_timeouts() -> None:
     ))
     report = build_markdown_report(rows, [32, 40, 2048], ["fermat", "pollard_rho"], ["close_primes"], 12.0, 1)
     assert "2048-Bit-Labortest" in report
-    assert "⏱️ >12s" in report
+    assert "⏱️ >12.00s" in report
     assert "❌ err" in report
 
 

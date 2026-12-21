@@ -31,9 +31,9 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 021 Stilles `except Exception: pass` in `_WorkerProcess.stop` durch `contextlib.suppress` ersetzen
 - [x] 022 Neustarts des Arbeitsprozesses zählen und in latest.json ausweisen
 - [x] 023 Test: toter Worker liefert `error` und der nächste Fall startet einen neuen Worker
-- [ ] 024 Neustartgrund (timeout/crash) getrennt ausweisen
-- [ ] 025 Task-ID im Worker-Protokoll nutzen, um späte Antworten zu erkennen
-- [ ] 026 Alte Restantworten in der Ergebnis-Queue nach Neustart verwerfen
+- [x] 024 Neustartgrund (timeout/crash) getrennt ausweisen
+- [x] 025 Task-ID im Worker-Protokoll nutzen, um späte Antworten zu erkennen
+- [x] 026 Alte Restantworten in der Ergebnis-Queue nach Neustart verwerfen
 - [ ] 027 Startzeit des Workers messen und ausweisen
 - [ ] 028 Worker vor dem ersten Fall aufwärmen (Algorithmen laden)
 - [ ] 029 SIGTERM im Worker sauber behandeln
@@ -77,7 +77,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 061 Runner-Version in JSON und Report ausweisen
 - [x] 062 Test: Leaderboard ohne Erfolge stürzt nicht ab
 - [x] 063 Legende der Symbole ✅ ⏱️ ❌ ⚠️ im Report ergänzen
-- [ ] 064 Einheitliche Dezimalstellen in Tabellen
+- [x] 064 Einheitliche Dezimalstellen in Tabellen
 - [x] 065 Abschnitt „Fehlgeschlagene Fälle“ mit Fehlermeldung anzeigen
 - [x] 066 Test: leere Ergebnisliste erzeugt gültigen Report
 - [x] 067 Timeouts je Algorithmus im Report zählen
