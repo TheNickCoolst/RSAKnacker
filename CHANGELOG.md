@@ -1,0 +1,35 @@
+# Changelog
+
+Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und den PR-Titeln.
+
+## Unreleased
+
+- `benchmarks/runner.py` in `benchmarks/worker.py` und `benchmarks/reporting.py` aufgeteilt; alte Symbole bleiben über `benchmarks.runner` importierbar.
+- Abhängigkeiten getrennt: `requirements.txt` (Laufzeit, exakt gepinnt) und `requirements-dev.txt` (Entwicklung, exakt gepinnt); Makefile um `install` und `install-dev` ergänzt.
+- `CHANGELOG.md` angelegt.
+
+## 2026-12-21
+
+- **#31**: `slop_guard.py --json` mit `schema_version`/`ok`, Makefile mit `test`/`bench`/`guard`, `benchmarks/compare_runs.py` für Speedup- und Status-Diff, README-Fehlerbehebung und Lizenz-/Ressourcenhinweise.
+- **#30**: Laufzeit- und Coverage-Messung, Slop-Guard-Regel `long-function`, README-Architektur und Beispielausgabe eines `--preset quick`-Laufs.
+- **#29**: Queue-vs-SimpleQueue-Messung dokumentiert, Spawn-Wächter mit Test geprüft, Ideen-Template aktualisiert.
+- **#28**: C++-Probedivision als Idee `idea_cpp_trial_division`, Fortschritt beim Erzeugen von Testserien, `tests/conftest.py`, Typhinweise und JSON-Schema-Kommentare.
+- **#27**: Wheel-Vergleich 2310/510510/9699690, `--lang`, `--color` und Mutationstest für `verify_factors`.
+- **#26**: Konfigurierbare Rho-Batchgröße, Fehlschlag-Ursachen für p-1/p+1 dokumentiert, JSON-Cache für Testserien.
+- **#25**: QS-Siebintervall und GF(2)-Statistik verbessert, Speichergrenzen dokumentiert.
+- **#24**: Strg+C sauber behandelt, Miller-Rabin-Sieb vorgeschaltet, Basen dokumentiert, Orphan-Test ergänzt.
+- **#23**: Lehman-Fermat-Idee, optionaler Worker-Traceback, klare Profil-Spalte, Registry-Test.
+- **#22**: ECM-Stufe 2, dokumentierte Grenzen, CSV-Import eigener Testzahlen.
+- **#21**: Pollard p-1 mit mehreren Basen, Williams p+1 mit mehreren Startwerten, Profil `unbalanced`.
+- **#20**: Native-Bibliothek mit Ladezeit, Importzeit, Fingerprint und klarer Compiler-Fehlermeldung; CLI-Beispiele.
+- **#19**: Worker-Aufwärmlauf, SIGTERM-Handling, Ressourcenlimits, Kontexttest und `--no-isolation`.
+- **#18**: CPU-Details, Peak-RSS, mehrere Profil-Charts, Timeout-Chart und Laufvergleich.
+- **#17**: `--warmup`, `--leaderboard-sort`, Worker-Startzeit, `--bits-file` und Fortschrittszeile.
+- **#16**: Schneller Stopp toter Worker, Orphan-Test, CSV-Export, kompaktes JSON und einmalige Step-Summary.
+- **#15**: Median, p50/p95-Perzentile, Timeout-Zählung und gekürzte n-Werte im Report.
+- **#14**: Worker-Neustartgründe, Task-IDs und einheitliche Dezimalstellen.
+- **#13**: Parallele Ausführung mit `--jobs` und Kennzeichnung im Report.
+- **#10**: Bitgrößen-Presets `quick`, `standard` und `extreme`.
+- **#6**: Schnellere Wheel-Trial-Division und erweiterte CLI.
+- **#1–#5, #7–#9, #11–#12**: GitHub-Actions-Prüfungen, Auto-Merge, Slop-Guard, Dependabot, Property-Tests und Dokumentation.
+- Frühere Commits: Python- und C++20-Baselines, native Montgomery/SQUFOF/QS/MPQS/SIQS/ECM/p-1/ILP-Rho-Ideen, interaktiver 2048-Bit-Labortest.

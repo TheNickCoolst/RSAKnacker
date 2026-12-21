@@ -184,7 +184,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 156 Typhinweise in _write_results prüfen
 - [x] 157 Kommentare für das JSON-Schema ergänzen
 - [x] 158 README auf Rechtschreibung prüfen
-- [ ] 159 CHANGELOG.md anlegen
+- [x] 159 CHANGELOG.md anlegen
 - [ ] 160 README: englische Fassung anlegen
 
 ## I. CI/CD & Werkzeuge (161–180)
@@ -203,8 +203,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 172 Slop-Guard um Regel für zu lange Funktionen erweitern
 - [ ] 173 Slop-Guard als lokalen pre-commit-Hook nutzen
 - [x] 174 Slop-Guard --json im CI auswerten
-- [ ] 175 Abhängigkeiten exakt pinnen
-- [ ] 176 requirements-dev.txt abtrennen
+- [x] 175 Abhängigkeiten exakt pinnen
+- [x] 176 requirements-dev.txt abtrennen
 - [x] 177 Makefile mit test/bench/guard
 - [x] 178 Skript für lokalen Vergleich zweier Läufe
 - [ ] 179 Dockerfile für reproduzierbare Läufe
@@ -215,7 +215,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 181 IDEAS.md als Planungsdatei anlegen
 - [x] 182 IDEAS.md nach jedem Durchgang aktualisieren
 - [x] 183 .gitignore um lokale Scratch-Ordner erweitern
-- [ ] 184 runner.py in kleinere Module aufteilen
+- [x] 184 runner.py in kleinere Module aufteilen
 - [ ] 185 Typannotationen mit mypy prüfen
 - [ ] 186 Lint mit ruff einführen
 - [ ] 187 Formatierung mit ruff format vereinheitlichen

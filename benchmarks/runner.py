@@ -1,67 +1,76 @@
+"""CLI and orchestration for RSA factorization benchmarks."""
 from __future__ import annotations
 
 import argparse
 import atexit
-import csv
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from contextlib import suppress
+import csv
 from datetime import datetime, timezone
 from functools import lru_cache
 import io
-import itertools
 import json
-import math
-import re
 import os
 from pathlib import Path
 import platform
 import queue
+import re
 import signal
-import subprocess
 import sys
 import threading
 import time
-import traceback
 from typing import TYPE_CHECKING
 
-try:
-    import resource
-except ImportError:  # pragma: no cover - Windows has no resource module
-    resource = None
-
 if TYPE_CHECKING:
-    import multiprocessing as mp
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Sequence
 
 from algorithms import ALGORITHMS, IMPORT_TIME_SEC, get_algorithms
-from algorithms.base import verify_factors
 from algorithms.cpp_factorizers import native_status, preload_native_library
 from benchmarks.dataset import BenchmarkCase, generate_suite
+from benchmarks.reporting import (
+    CaseResult,
+    JSON_SCHEMA_VERSION,
+    RUNNER_VERSION,
+    TABLE_DECIMALS,
+    _COLOR_CODES,
+    _REPORT_STRINGS,
+    _color_enabled,
+    _compare_results,
+    _decimal,
+    _fit_log2_linear,
+    _format_duration,
+    _format_extrapolated_log2,
+    _format_progress_status,
+    _format_table_duration,
+    _format_table_estimate,
+    _median,
+    _percentile,
+    _report_text,
+    _report_writer,
+    _runtime_statistics,
+    _shorten_error,
+    _shorten_n,
+    build_csv,
+    build_markdown_report,
+)
+from benchmarks.worker import (
+    _Outcome,
+    _WorkerStop,
+    _apply_worker_limits,
+    _cpu_info,
+    _demo_expired,
+    _demo_timer,
+    _get_mp_context,
+    _measure,
+    _next_task_id,
+    _peak_rss_kb,
+    _run_demo_fixture,
+    _worker_loop,
+    _worker_sigterm,
+    format_worker_error,
+    resource,
+)
 
-
-@dataclass
-class CaseResult:
-    algorithm: str
-    category: str
-    profile: str
-    bits: int
-    sample_index: int
-    n: str
-    status: str  # "ok", "timeout", "failed", "error"
-    elapsed_sec: float
-    factors: list[str] | None = None
-    error: str | None = None
-    run_index: int = 1
-    peak_rss_kb: int | None = None
-
-
-_Outcome = tuple[str, float, list[str] | None, str | None, int | None]
-
-RUNNER_VERSION = "1.2.0"
-JSON_SCHEMA_VERSION = 1
-TABLE_DECIMALS = 2
-_TASK_IDS = itertools.count(1)
 PRESETS: dict[str, tuple[int, ...]] = {
     "quick": (32, 40, 48, 56),
     "standard": (32, 40, 48, 56, 64, 72),
@@ -77,173 +86,6 @@ examples:
   python3 -m benchmarks.runner --leaderboard-sort max_bits --memory-limit-mb 512
 """
 
-
-@lru_cache(maxsize=16)
-def _decimal(value: int) -> str:
-    # Only reuse the decimal spelling of individual numbers in repeated reports.
-    return str(value)
-
-
-def _peak_rss_kb() -> int | None:
-    if resource is None:
-        return None
-    value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    # macOS reports bytes, Linux reports kilobytes.
-    return int(value // 1024) if sys.platform == "darwin" else int(value)
-
-
-def _cpu_info() -> dict[str, object]:
-    model = (platform.processor() or "").strip() or platform.machine() or "unknown"
-    physical: int | None = None
-    if sys.platform == "darwin":
-        for key, target in (("machdep.cpu.brand_string", "model"), ("hw.physicalcpu", "physical")):
-            try:
-                out = subprocess.run(
-                    ["sysctl", "-n", key], capture_output=True, text=True, timeout=1, check=False
-                )
-                value = out.stdout.strip()
-                if out.returncode == 0 and value:
-                    if target == "model":
-                        model = value
-                    else:
-                        physical = int(value)
-            except (OSError, subprocess.SubprocessError, ValueError):
-                pass
-    elif sys.platform.startswith("linux"):
-        try:
-            cores: set[tuple[str, str]] = set()
-            physical_id = core_id = ""
-            for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
-                if line.lower().startswith("model name") and model == platform.machine():
-                    model = line.split(":", 1)[1].strip()
-                elif line.lower().startswith("physical id"):
-                    physical_id = line.split(":", 1)[1].strip()
-                elif line.lower().startswith("core id"):
-                    core_id = line.split(":", 1)[1].strip()
-                elif not line.strip() and core_id:
-                    cores.add((physical_id, core_id))
-                    core_id = ""
-            physical = len(cores) or None
-        except OSError:
-            pass
-    logical = os.cpu_count() or 1
-    return {"cpu_model": model, "cpu_count_logical": logical, "cpu_count_physical": physical}
-
-
-def _measure(algo_name: str, n: int) -> _Outcome:
-    algo = ALGORITHMS[algo_name]
-    t0 = time.perf_counter()
-    res = algo.factor(n)
-    elapsed = time.perf_counter() - t0
-    peak = _peak_rss_kb()
-    if res is None or not verify_factors(n, res):
-        return "failed", elapsed, None, f"Invalid result: {res}", peak
-    return "ok", elapsed, [_decimal(p) for p in sorted(res)], None, peak
-
-
-def _next_task_id() -> int:
-    return next(_TASK_IDS)
-
-
-class _WorkerStop(Exception):
-    pass
-
-
-def _worker_sigterm(signum, frame):  # noqa: ARG001
-    raise _WorkerStop
-
-
-def _apply_worker_limits(memory_limit_mb: int | None, cpu_limit_sec: int | None) -> None:
-    if resource is None:
-        return
-    if memory_limit_mb:
-        limit = memory_limit_mb * 1024 * 1024
-        with suppress(ValueError, OSError):
-            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
-    if cpu_limit_sec:
-        with suppress(ValueError, OSError):
-            resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit_sec, cpu_limit_sec))
-
-
-def _worker_loop(
-    tasks: mp.Queue, results: mp.Queue,
-    memory_limit_mb: int | None = None, cpu_limit_sec: int | None = None,
-) -> None:
-    # One long-lived process handles all cases, so Python is not restarted per case.
-    if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, _worker_sigterm)
-        if hasattr(signal, "SIGINT"):
-            # The parent handles Ctrl+C and stops the worker with the sentinel.
-            signal.signal(signal.SIGINT, signal.SIG_IGN)
-    _apply_worker_limits(memory_limit_mb, cpu_limit_sec)
-    # Preload every algorithm before the ready handshake so the first case is cold-free.
-    for algo in get_algorithms("all"):
-        _ = algo.name
-    preload_native_library()
-    results.put(("ready",))
-    try:
-        while True:
-            task = tasks.get()
-            if task is None:
-                return
-            task_id, algo_name, n = task
-            try:
-                outcome = _measure(algo_name, n)
-            except Exception as exc:
-                results.put((task_id, "error", 0.0, None, _format_worker_error(exc), None))
-                continue
-            results.put((task_id, *outcome))
-    except _WorkerStop:
-        return
-
-
-def _demo_expired(signum, frame):
-    raise TimeoutError
-
-
-@contextmanager
-def _demo_timer(enabled: bool):
-    # Install the handler once per series, but arm it separately for each input.
-    if not (
-        enabled and hasattr(signal, "setitimer")
-        and threading.current_thread() is threading.main_thread()
-        and signal.getsignal(signal.SIGALRM) == signal.SIG_DFL
-        and signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
-    ):
-        yield False
-        return
-
-    previous = signal.signal(signal.SIGALRM, _demo_expired)
-    try:
-        yield True
-    finally:
-        signal.signal(signal.SIGALRM, previous)
-
-
-def _run_demo_fixture(n: int, timeout: float) -> _Outcome:
-    try:
-        signal.setitimer(signal.ITIMER_REAL, timeout)
-        return _measure("fermat", n)
-    except TimeoutError:
-        return "timeout", timeout, None, None, _peak_rss_kb()
-    except Exception as exc:
-        return "error", 0.0, None, _format_worker_error(exc), None
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-
-
-def _get_mp_context() -> mp.context.BaseContext:
-    import multiprocessing as mp
-
-    # 'fork' on Linux and macOS avoids Python interpreter startup for the worker.
-    # 'spawn' re-imports the main script in the child process. runner.py keeps its
-    # `if __name__ == "__main__": main()` guard, so the import does not start a
-    # second CLI run. Custom launchers that call main() need the same guard.
-    if "fork" in mp.get_all_start_methods():
-        return mp.get_context("fork")
-    return mp.get_context("spawn")
-
-
 _WORKER_START_SECONDS: list[float] = []
 _WORKER_MEMORY_LIMIT_MB: int | None = None
 _WORKER_CPU_LIMIT_SEC: int | None = None
@@ -252,9 +94,7 @@ _WORKER_TRACEBACK = False
 
 
 def _format_worker_error(exc: Exception) -> str:
-    if _WORKER_TRACEBACK:
-        return "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-    return f"{type(exc).__name__}: {exc}"
+    return format_worker_error(exc, _WORKER_TRACEBACK)
 
 
 class _WorkerProcess:
@@ -272,13 +112,13 @@ class _WorkerProcess:
 
     def __init__(self) -> None:
         ctx = _get_mp_context()
-        self._tasks: mp.Queue = ctx.Queue()
-        self._results: mp.Queue = ctx.Queue()
+        self._tasks = ctx.Queue()
+        self._results = ctx.Queue()
         self._proc = ctx.Process(
             target=_worker_loop,
             args=(
                 self._tasks, self._results,
-                _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC,
+                _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC, _WORKER_TRACEBACK,
             ),
             daemon=True,
         )
@@ -353,6 +193,7 @@ class _WorkerProcess:
             proc.kill()
             proc.join()
         self._close_queues()
+
 
 
 _WORKER: _WorkerProcess | None = None
@@ -446,12 +287,12 @@ def run_single_case(
         and timeout > 0 and threading.current_thread() is threading.main_thread()
     ):
         if hasattr(signal, "SIGALRM") and signal.getsignal(signal.SIGALRM) is _demo_expired:
-            outcome = _run_demo_fixture(case.n, timeout)
+            outcome = _run_demo_fixture(case.n, timeout, _WORKER_TRACEBACK)
         else:
             # Standalone callers do not have a series-wide handler.
             with _demo_timer(True) as available:
                 outcome = (
-                    _run_demo_fixture(case.n, timeout) if available
+                    _run_demo_fixture(case.n, timeout, _WORKER_TRACEBACK) if available
                     else _run_isolated(algo_name, case.n, timeout)
                 )
     else:
@@ -470,103 +311,6 @@ def run_single_case(
         error=err,
         peak_rss_kb=peak_rss_kb,
     )
-
-
-def _percentile(values: list[float], pct: float) -> float:
-    ordered = sorted(values)
-    if len(ordered) == 1:
-        return ordered[0]
-    rank = (len(ordered) - 1) * pct / 100.0
-    lo = math.floor(rank)
-    hi = math.ceil(rank)
-    if lo == hi:
-        return ordered[lo]
-    return ordered[lo] + (ordered[hi] - ordered[lo]) * (rank - lo)
-
-
-def _median(values: list[float]) -> float:
-    return _percentile(values, 50.0)
-
-
-def _runtime_statistics(results: list[CaseResult]) -> dict[str, dict[str, float | int]]:
-    stats: dict[str, dict[str, float | int]] = {}
-    for algo in sorted({r.algorithm for r in results}):
-        times = [r.elapsed_sec for r in results if r.algorithm == algo and r.status == "ok"]
-        if not times:
-            continue
-        median = _percentile(times, 50.0)
-        stats[algo] = {
-            "ok_count": len(times),
-            "median_sec": round(median, 6),
-            "p50_sec": round(median, 6),
-            "p95_sec": round(_percentile(times, 95.0), 6),
-        }
-    return stats
-
-
-def _shorten_n(value: str, head: int = 8, tail: int = 8) -> str:
-    if len(value) <= head + tail:
-        return value
-    return f"{value[:head]}...{value[-tail:]}"
-
-
-def _shorten_error(message: str) -> str:
-    return re.sub(r"\d{17,}", lambda match: _shorten_n(match.group(0)), message)
-
-
-def _format_table_duration(seconds: float) -> str:
-    return f"{seconds:.{TABLE_DECIMALS}f} s"
-
-
-def _format_table_estimate(log2_sec: float) -> str:
-    if log2_sec < 40:
-        return f"{2.0 ** log2_sec:.{TABLE_DECIMALS}f} s"
-    log10_years = (log2_sec * math.log10(2.0)) - math.log10(31_557_600.0)
-    suffix = " (🌌)" if log10_years >= 12 else ""
-    return f"~10^{log10_years:.{TABLE_DECIMALS}f} yr{suffix}"
-
-
-def _format_duration(seconds: float) -> str:
-    if seconds < 0.001:
-        return f"{seconds * 1_000_000:.0f} µs"
-    if seconds < 1.0:
-        return f"{seconds * 1_000:.2f} ms"
-    if seconds < 60.0:
-        return f"{seconds:.3f} s"
-    if seconds < 3600.0:
-        return f"{seconds / 60.0:.1f} min"
-    if seconds < 86400.0:
-        return f"{seconds / 3600.0:.1f} h"
-    days = seconds / 86400.0
-    if days < 365.25:
-        return f"{days:.1f} d"
-    years = days / 365.25
-    if years < 1e6:
-        return f"{years:,.1f} yr"
-    return f"{years:.2e} yr"
-
-
-def _fit_log2_linear(xs: list[float], ys_sec: list[float]) -> tuple[float, float] | None:
-    if len(xs) < 2:
-        return None
-    ys = [math.log2(max(y, 1e-7)) for y in ys_sec]
-    mx = sum(xs) / len(xs)
-    my = sum(ys) / len(ys)
-    denom = sum((x - mx) ** 2 for x in xs)
-    if denom <= 0:
-        return None
-    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom
-    intercept = my - slope * mx
-    return slope, intercept
-
-
-def _format_extrapolated_log2(log2_sec: float) -> str:
-    if log2_sec < 40:
-        return _format_duration(2.0 ** log2_sec)
-    log10_years = (log2_sec * math.log10(2.0)) - math.log10(31_557_600.0)
-    if log10_years < 12:
-        return f"~10^{log10_years:.1f} yr"
-    return f"~10^{log10_years:.1f} yr (🌌)"
 
 
 def load_cases_from_csv(path: Path) -> list[BenchmarkCase]:
@@ -612,352 +356,6 @@ def load_cases_from_csv(path: Path) -> list[BenchmarkCase]:
     return cases
 
 
-def _compare_results(current: list[CaseResult], previous: list[dict]) -> list[dict]:
-    def medians(entries: list[dict]) -> dict[tuple[str, str, int], float]:
-        buckets: dict[tuple[str, str, int], list[float]] = {}
-        for entry in entries:
-            if entry.get("status") != "ok":
-                continue
-            key = (str(entry.get("algorithm")), str(entry.get("profile")), int(entry.get("bits", 0)))
-            buckets.setdefault(key, []).append(float(entry.get("elapsed_sec", 0.0)))
-        return {key: _median(values) for key, values in buckets.items()}
-
-    current_map = medians([vars(result) for result in current])
-    previous_map = medians(previous)
-    rows: list[dict] = []
-    for key in sorted(set(current_map) | set(previous_map)):
-        cur = current_map.get(key)
-        prev = previous_map.get(key)
-        rows.append({
-            "algorithm": key[0],
-            "profile": key[1],
-            "bits": key[2],
-            "previous_sec": round(prev, 6) if prev is not None else None,
-            "current_sec": round(cur, 6) if cur is not None else None,
-            "delta_sec": round(cur - prev, 6) if cur is not None and prev is not None else None,
-            "factor": round(cur / prev, 6) if cur is not None and prev is not None and prev > 0 else None,
-        })
-    return rows
-
-
-_REPORT_STRINGS: dict[str, tuple[str, str]] = {
-    "legend": (
-        "Legende: ✅ alle Beispiele ok · ⚠️ nur ein Teil der Beispiele ok · ⏱️ Timeout · ❌ failed oder error",
-        "Legend: ✅ all samples ok · ⚠️ only some samples ok · ⏱️ timeout · ❌ failed or error",
-    ),
-    "lab_warning": (
-        "> **2048-Bit-Labortest** – `close_primes` verwendet absichtlich sehr nahe Primzahlen. "
-        "Die Ergebnisse sind nicht auf reguläre RSA-2048-Schlüssel übertragbar.",
-        "> **2048-bit lab test** – `close_primes` deliberately uses very close primes. "
-        "The results do not transfer to regular RSA-2048 keys.",
-    ),
-    "failed_cases": ("## ❌ Fehlgeschlagene Fälle", "## ❌ Failed Cases"),
-    "profile": ("Profil", "Profile"),
-    "leaderboard": ("## 🏆 Algorithm Leaderboard", "## 🏆 Algorithm Leaderboard"),
-    "percentiles": ("## ⏱️ Runtime Percentiles (median / p50 / p95)", "## ⏱️ Runtime Percentiles (median / p50 / p95)"),
-    "timeout_counts": ("## ⏱️ Timeout Counts", "## ⏱️ Timeout Counts"),
-    "comparison": ("## 🔀 Vergleich mit vorherigem Lauf", "## 🔀 Comparison with Previous Run"),
-    "no_comparison": ("*Keine vergleichbaren Fälle.*", "*No comparable cases.*"),
-    "profile_section": ("## 📊 Profil: `{profile}`", "## 📊 Profile: `{profile}`"),
-    "curve": ("## 📈 Fastest Runtime Curve (`{profile}`)", "## 📈 Fastest Runtime Curve (`{profile}`)"),
-    "curve_title": ("Fastest Factorization Time (ms) — {profile}", "Fastest Factorization Time (ms) — {profile}"),
-    "y_axis_time": ("Time (ms)", "Time (ms)"),
-    "scaling": ("## 🔮 Scaling & RSA-2048 Extrapolation (`{profile}`)", "## 🔮 Scaling & RSA-2048 Extrapolation (`{profile}`)"),
-    "extrapolation_note": (
-        "*Log-lineare Modellrechnung für das Testprofil. Daraus lässt sich keine verlässliche Laufzeit für RSA-2048 ableiten.*",
-        "*Log-linear model for the test profile. It does not give a reliable runtime for RSA-2048.*",
-    ),
-    "runs": (
-        "**{repeat} Durchläufe** mit je {samples} Testzahlen. {passed} von {total} Ergebnissen erfolgreich geprüft.",
-        "**{repeat} runs** with {samples} test numbers each. {passed} of {total} results passed verification.",
-    ),
-    "prep_source_fixtures": ("gespeicherte Testzahlen", "stored test numbers"),
-    "prep_source_generated": ("neu erzeugte Testzahlen", "newly generated test numbers"),
-    "prep_note": (
-        "Einmalige Vorbereitung ({source}) dauerte {duration}. Die Tabelle zeigt die reine Faktorisierungszeit.",
-        "One-time preparation ({source}) took {duration}. The table shows only the factorization time.",
-    ),
-}
-
-
-def _report_text(lang: str) -> dict[str, str]:
-    if lang not in ("de", "en"):
-        raise ValueError("lang must be 'de' or 'en'")
-    index = 0 if lang == "de" else 1
-    return {key: pair[index] for key, pair in _REPORT_STRINGS.items()}
-
-
-def build_markdown_report(
-    results: list[CaseResult],
-    bit_sizes: list[int],
-    algo_names: list[str],
-    profiles: list[str],
-    timeout: float,
-    samples: int,
-    preset: str | None = None,
-    jobs: int = 1,
-    parallel: bool = False,
-    leaderboard_sort: str = "wins",
-    comparison: list[dict] | None = None,
-    lang: str = "de",
-) -> str:
-    """Build the Markdown summary with status counts, leaderboard, tables and curve."""
-    text = _report_text(lang)
-    status_counts = {status: 0 for status in ("ok", "timeout", "failed", "error")}
-    for result in results:
-        status_counts[result.status] = status_counts.get(result.status, 0) + 1
-
-    lines: list[str] = [
-        "# 🔐 RSAKnacker — Benchmark & Research Report",
-        "",
-        f"- **Timestamp (UTC):** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
-        f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine()}` | **{os.cpu_count()} CPU Cores**",
-        f"- **Config:** {f'Preset=`{preset}` | ' if preset else ''}"
-        f"{f'Parallel=`{jobs} workers` (timings may be distorted) | ' if parallel else ''}"
-        f"Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
-        f"- **Runner:** {RUNNER_VERSION} | **Status:** {status_counts['ok']} ok, {status_counts['timeout']} timeout, "
-        f"{status_counts['failed']} failed, {status_counts['error']} error",
-        "",
-        text["legend"],
-        "",
-    ]
-
-    if "close_primes" in profiles and 2048 in bit_sizes:
-        lines.extend([text["lab_warning"], ""])
-
-    avg_map: dict[tuple[str, str, int], float] = {}
-    for prof in profiles:
-        for algo in algo_names:
-            for bits in bit_sizes:
-                subset = [r for r in results if r.profile == prof and r.bits == bits and r.algorithm == algo]
-                if subset and all(r.status == "ok" for r in subset):
-                    avg_map[(prof, algo, bits)] = _median([r.elapsed_sec for r in subset])
-
-    failed_cases = [r for r in results if r.status in ("failed", "error")]
-    if failed_cases:
-        lines.append(text["failed_cases"])
-        lines.append("")
-        lines.append(f"| Algorithm | {text['profile']} | Bits | Sample | N | Status | Error |")
-        lines.append("|---|---|---|---|---|---|---|")
-        for r in failed_cases:
-            err = _shorten_error(r.error or "").replace("|", "\\|").replace("\n", " ")
-            lines.append(
-                f"| `{r.algorithm}` | `{r.profile}` | {r.bits}-bit | #{r.sample_index} "
-                f"| `{_shorten_n(r.n)}` | `{r.status}` | {err} |"
-            )
-        lines.append("")
-
-    lines.append(text["leaderboard"])
-    lines.append("")
-    lines.append(
-        "| Rank | Algorithm | Type | Max Bits Factored (test data) | Wins | Timeouts "
-        "| Avg Speedup vs `pollard_rho` |"
-    )
-    lines.append("|---|---|---|---|---|---|---|")
-
-    algo_stats = []
-    for algo in algo_names:
-        cat = ALGORITHMS[algo].category
-        solved_bits = [b for (p, a, b) in avg_map if a == algo]
-        max_bits = max(solved_bits) if solved_bits else 0
-        timeouts_count = sum(1 for r in results if r.algorithm == algo and r.status == "timeout")
-
-        wins = 0
-        speedups: list[float] = []
-        for prof in profiles:
-            for bits in bit_sizes:
-                t_algo = avg_map.get((prof, algo, bits))
-                if t_algo is None:
-                    continue
-                all_times = [avg_map[(prof, a, bits)] for a in algo_names if (prof, a, bits) in avg_map]
-                if all_times and t_algo == min(all_times):
-                    wins += 1
-                t_base = avg_map.get((prof, "pollard_rho", bits))
-                if t_base and t_algo > 0:
-                    speedups.append(t_base / t_algo)
-
-        geo_speedup = math.exp(sum(math.log(s) for s in speedups) / len(speedups)) if speedups else 0.0
-        algo_stats.append((max_bits, wins, geo_speedup, algo, cat, timeouts_count))
-
-    if leaderboard_sort == "max_bits":
-        algo_stats.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
-    else:
-        algo_stats.sort(key=lambda item: (item[1], item[2], item[0]), reverse=True)
-    for rank, (max_bits, wins, speedup, algo, cat, timeouts_count) in enumerate(algo_stats, start=1):
-        badge = "🧪 IDEA" if cat == "idea" else "📏 BASE"
-        sp_str = f"**{speedup:.{TABLE_DECIMALS}f}×**" if speedup > 0 else "—"
-        mb_str = f"**{max_bits}-bit**" if max_bits > 0 else "—"
-        lines.append(
-            f"| #{rank} | `{algo}` | {badge} | {mb_str} | {wins} | {timeouts_count} | {sp_str} |"
-        )
-
-    lines.append("")
-
-    statistics = _runtime_statistics(results)
-    if statistics:
-        lines.append(text["percentiles"])
-        lines.append("")
-        lines.append("| Algorithm | OK Runs | Median (p50) | p95 |")
-        lines.append("|---|---|---|---|")
-        ordered_algos = [a for a in algo_names if a in statistics]
-        ordered_algos += [a for a in statistics if a not in ordered_algos]
-        for algo in ordered_algos:
-            stat = statistics[algo]
-            lines.append(
-                f"| `{algo}` | {stat['ok_count']} "
-                f"| {_format_table_duration(float(stat['median_sec']))} "
-                f"| {_format_table_duration(float(stat['p95_sec']))} |"
-            )
-        lines.append("")
-
-    timeout_counts = {
-        algo: sum(1 for r in results if r.algorithm == algo and r.status == "timeout")
-        for algo in algo_names
-    }
-    if any(timeout_counts.values()):
-        labels = ", ".join(f'"{algo}"' for algo in algo_names)
-        bars = ", ".join(str(timeout_counts[algo]) for algo in algo_names)
-        lines.extend([
-            text["timeout_counts"],
-            "",
-            "```mermaid",
-            "xychart-beta",
-            '    title "Timeout Counts per Algorithm"',
-            f"    x-axis [{labels}]",
-            '    y-axis "Timeouts"',
-            f"    bar [{bars}]",
-            "```",
-            "",
-        ])
-
-    if comparison is not None:
-        lines.extend([text["comparison"], ""])
-        if not comparison:
-            lines.extend([text["no_comparison"], ""])
-        else:
-            lines.append(f"| Algorithm | {text['profile']} | Bits | Previous | Current | Delta | Factor |")
-            lines.append("|---|---|---|---|---|---|---|")
-            for row in comparison:
-                prev_s = row.get("previous_sec")
-                cur_s = row.get("current_sec")
-                prev_cell = _format_table_duration(float(prev_s)) if prev_s is not None else "—"
-                cur_cell = _format_table_duration(float(cur_s)) if cur_s is not None else "—"
-                delta = row.get("delta_sec")
-                factor = row.get("factor")
-                delta_cell = f"{delta:+.{TABLE_DECIMALS}f} s" if delta is not None else "—"
-                factor_cell = f"{factor:.{TABLE_DECIMALS}f}×" if factor is not None else "—"
-                lines.append(
-                    f"| `{row['algorithm']}` | `{row['profile']}` | {row['bits']}-bit "
-                    f"| {prev_cell} | {cur_cell} | {delta_cell} | {factor_cell} |"
-                )
-            lines.append("")
-
-    for prof in profiles:
-        lines.append(text["profile_section"].format(profile=prof))
-        lines.append("")
-        header = "| Bits | " + " | ".join(f"`{name}`" for name in algo_names) + " | 🏆 Fastest |"
-        sep = "|---|" + "|".join("---" for _ in algo_names) + "|---|"
-        lines.append(header)
-        lines.append(sep)
-
-        for bits in bit_sizes:
-            row_cells = [f"**{bits}-bit**"]
-            best_algo = "—"
-            best_time = float("inf")
-
-            for algo in algo_names:
-                subset = [r for r in results if r.profile == prof and r.bits == bits and r.algorithm == algo]
-                ok_runs = [r for r in subset if r.status == "ok"]
-                timeouts = [r for r in subset if r.status == "timeout"]
-                failed_runs = [r for r in subset if r.status in ("failed", "error")]
-
-                if ok_runs and not timeouts and not failed_runs:
-                    median_t = _median([r.elapsed_sec for r in ok_runs])
-                    row_cells.append(f"✅ {_format_table_duration(median_t)}")
-                    if median_t < best_time:
-                        best_time = median_t
-                        best_algo = f"`{algo}` ({_format_table_duration(median_t)})"
-                elif ok_runs:
-                    median_t = _median([r.elapsed_sec for r in ok_runs])
-                    counts = [f"{len(ok_runs)} ok"]
-                    if timeouts:
-                        counts.append(f"{len(timeouts)} timeout")
-                    if failed_runs:
-                        counts.append(f"{len(failed_runs)} failed/error")
-                    row_cells.append(
-                        f"⚠️ {_format_table_duration(median_t)} ({', '.join(counts)})"
-                    )
-                elif timeouts:
-                    extra = f", {len(failed_runs)} failed/error" if failed_runs else ""
-                    row_cells.append(
-                        f"⏱️ >{timeout:.{TABLE_DECIMALS}f}s ({len(timeouts)} timeout{extra})"
-                    )
-                else:
-                    row_cells.append("❌ err")
-
-            row_cells.append(best_algo)
-            lines.append("| " + " | ".join(row_cells) + " |")
-
-        lines.append("")
-
-    primary_prof = profiles[0]
-    primary_points: list[tuple[int, float]] = []
-    for prof in profiles:
-        points: list[tuple[int, float]] = []
-        for bits in bit_sizes:
-            times = [avg_map[(prof, a, bits)] for a in algo_names if (prof, a, bits) in avg_map]
-            if times:
-                points.append((bits, min(times)))
-        if prof == primary_prof:
-            primary_points = points
-        if len(points) < 2:
-            continue
-        x_labels = ", ".join(f'"{b}b"' for b, _ in points)
-        y_ms = ", ".join(f"{t * 1000.0:.2f}" for _, t in points)
-        lines.extend(
-            [
-                text["curve"].format(profile=prof),
-                "",
-                "```mermaid",
-                "xychart-beta",
-                f'    title "{text["curve_title"].format(profile=prof)}"',
-                f"    x-axis [{x_labels}]",
-                f'    y-axis "{text["y_axis_time"]}"',
-                f"    line [{y_ms}]",
-                "```",
-                "",
-            ]
-        )
-
-    if len(primary_points) < 2:
-        return "\n".join(lines).rstrip() + "\n"
-
-    lines.append(text["scaling"].format(profile=primary_prof))
-    lines.append("")
-    lines.append(text["extrapolation_note"])
-    lines.append("")
-    lines.append("| Algorithm | Growth / +8 Bits | Est. RSA-128 | Est. RSA-256 | Est. RSA-512 | Est. RSA-1024 | Est. RSA-2048 |")
-    lines.append("|---|---|---|---|---|---|---|")
-
-    for algo in algo_names:
-        pts = [(float(b), avg_map[(primary_prof, algo, b)]) for b in bit_sizes if (primary_prof, algo, b) in avg_map]
-        clean_pts = [(b, t) for b, t in pts if t >= 0.0005]
-        fit_pts = clean_pts if len(clean_pts) >= 2 else pts
-        fit = _fit_log2_linear([p[0] for p in fit_pts], [p[1] for p in fit_pts])
-        if fit is None:
-            continue
-        slope, intercept = fit
-        slope = max(slope, 0.05)
-        growth_8 = 2.0 ** (slope * 8.0)
-        ests = [_format_table_estimate(slope * target + intercept) for target in (128, 256, 512, 1024, 2048)]
-        lines.append(
-            f"| `{algo}` | **{growth_8:.{TABLE_DECIMALS}f}×** | " + " | ".join(ests) + " |"
-        )
-
-    lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
-
-
 @lru_cache(maxsize=1)
 def _interactive_encoder():
     # Keep optional JSON support out of the startup path for isolated workers.
@@ -966,91 +364,6 @@ def _interactive_encoder():
     except ImportError:
         return lambda payload: json.dumps(payload, ensure_ascii=False).encode("utf-8")
     return orjson.dumps
-
-
-def build_csv(results: list[CaseResult]) -> str:
-    buffer = io.StringIO()
-    fields = [
-        "algorithm", "category", "profile", "bits", "sample_index", "run_index",
-        "n", "status", "elapsed_sec", "peak_rss_kb", "factors", "error",
-    ]
-    writer = csv.DictWriter(buffer, fieldnames=fields, lineterminator="\n")
-    writer.writeheader()
-    for result in results:
-        writer.writerow({
-            "algorithm": result.algorithm,
-            "category": result.category,
-            "profile": result.profile,
-            "bits": result.bits,
-            "sample_index": result.sample_index,
-            "run_index": result.run_index,
-            "n": result.n,
-            "status": result.status,
-            "elapsed_sec": result.elapsed_sec,
-            "peak_rss_kb": result.peak_rss_kb if result.peak_rss_kb is not None else "",
-            "factors": "*".join(result.factors) if result.factors else "",
-            "error": result.error or "",
-        })
-    return buffer.getvalue()
-
-
-_COLOR_CODES = {"ok": "32", "timeout": "33", "failed": "31", "error": "31"}
-
-
-def _color_enabled(mode: str) -> bool:
-    if mode == "never":
-        return False
-    if mode == "always":
-        return True
-    return bool(getattr(sys.stdout, "isatty", lambda: False)()) and not os.environ.get("NO_COLOR")
-
-
-def _format_progress_status(status: str, mode: str) -> str:
-    padded = f"{status:7s}"
-    if not _color_enabled(mode):
-        return padded
-    code = _COLOR_CODES.get(status)
-    return f"\033[{code}m{padded}\033[0m" if code else padded
-
-
-@contextmanager
-def _report_writer(directory: Path, interactive: bool) -> Iterator[Callable[[str, bytes], None]]:
-    directory.mkdir(parents=True, exist_ok=True)
-    streams = {}
-
-    def write(name: str, data: bytes) -> None:
-        path = directory / name
-        if not interactive or os.name != "posix":
-            path.write_bytes(data)
-            return
-
-        # A report can be removed or replaced while waiting for Enter.
-        stream = streams.get(name)
-        previous_size = 0
-        if stream is not None:
-            try:
-                current = path.stat()
-                unchanged = os.path.samestat(current, os.fstat(stream.fileno()))
-            except FileNotFoundError:
-                unchanged = False
-            if unchanged:
-                previous_size = current.st_size
-                stream.seek(0)
-            else:
-                stream.close()
-                stream = None
-        if stream is None:
-            stream = streams[name] = path.open("wb")
-        stream.write(data)
-        stream.flush()
-        if len(data) < previous_size:
-            stream.truncate()
-
-    try:
-        yield write
-    finally:
-        for stream in streams.values():
-            stream.close()
 
 
 def main() -> None:

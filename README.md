@@ -47,7 +47,7 @@ Actions sind für `demo-2048` zehn Durchläufe voreingestellt.
 
 Für mehrere Testserien hintereinander bleibt Python mit dieser Option geöffnet.
 Mit `python3 -m pip install -r requirements.txt` erhältst du unter CPython
-den schnelleren JSON-Encoder `orjson`. Ohne ihn nutzt die Demo die Standardbibliothek.
+den schnelleren JSON-Encoder `orjson` in der gepinnten Version. Ohne ihn nutzt die Demo die Standardbibliothek.
 
 ```bash
 python3 -m benchmarks.runner --demo-2048 --repeat 10 --interactive
@@ -90,15 +90,19 @@ Oder mit eigenen Bitgrößen:
 python3 -m benchmarks.runner --bits "32,40,48,56" --algorithms all --profile balanced --timeout 12 --samples 3 --output-dir results
 ```
 
-Tests:
+Abhängigkeiten und Tests:
 
 ```bash
+python3 -m pip install -r requirements-dev.txt
 python3 -m pytest -q
 ```
+
+`requirements.txt` enthält nur die Laufzeitabhängigkeit `orjson` (exakt gepinnt). `requirements-dev.txt` ergänzt `pytest` in gepinnter Version.
 
 Tests, Benchmark und Slop-Guard über das Makefile:
 
 ```bash
+make install-dev
 make test
 make bench
 make guard
@@ -129,7 +133,7 @@ Der Guard prüft geänderte Zeilen, explizite Dateien oder alle Dateien. Fehler 
 
 - Fehler: Merge-Konfliktmarker, mögliche Secrets, Debug-Code, nacktes `except:`, verschlucktes `except ...: pass`, `eval`/`exec`/`__import__` und unsichere Workflow-Angaben.
 - Warnungen: `console.log`/`console.debug`, `TODO`/`FIXME`/`XXX` und Python-Funktionen über 150 Zeilen (`long-function`).
-- Bestehende Ausnahmen für lange Funktionen: `build_markdown_report` und `main` in `benchmarks/runner.py`.
+- Bestehende Ausnahmen für lange Funktionen: `build_markdown_report` in `benchmarks/reporting.py` und `main` in `benchmarks/runner.py`.
 - `# slop-ignore` unterdrückt einen Befund in dieser Zeile; bei Funktionen steht `# slop-ignore` in der `def`-Zeile.
 - `--json` gibt strukturiertes JSON mit `schema_version`, `ok`, `errors`, `warnings` und `findings` aus. Bei Fehlern bleibt der Exit-Code 1.
 
@@ -139,10 +143,12 @@ Der Guard prüft geänderte Zeilen, explizite Dateien oder alle Dateien. Fehler 
 - `algorithms/__init__.py`: Registry `ALGORITHMS` und Auswahl über `get_algorithms`.
 - `algorithms/*.py`: Python-Baselines und Ideen; `cpp_factorizers.py` bindet die C++20-Modi aus `native/fast_factor.cpp` per `ctypes` an.
 - `benchmarks/dataset.py`: deterministische Testfall-Erzeugung, Miller-Rabin-Test und JSON-Cache.
-- `benchmarks/runner.py`: CLI, isolierter Arbeitsprozess mit Queue und Neustart, CSV/JSON/Markdown-Berichte.
+- `benchmarks/runner.py`: CLI, Ablaufsteuerung, isolierter Arbeitsprozess mit Queue und Neustart; re-exportiert die alten Symbole für Tests.
+- `benchmarks/worker.py`: Worker-Schleife, Zeitlimits, Demo-Timer, Messung und Fehlerformatierung.
+- `benchmarks/reporting.py`: Statistik, Formatierung, CSV/JSON-Hilfen, Farbausgabe und Markdown-Report.
 - `benchmarks/compare_runs.py`: lokaler Vergleich zweier `latest.json`-Läufe mit Speedup- und Status-Diff.
 - `tests/`: Unit- und Eigenschaftstests; `tests/conftest.py` enthält gemeinsame Fixtures.
-- `Makefile`: Ziele `test`, `bench` und `guard` für lokale Abläufe.
+- `Makefile`: Ziele `install`, `install-dev`, `test`, `bench` und `guard` für lokale Abläufe.
 
 ### Beispielausgabe `--preset quick`
 
@@ -260,7 +266,7 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - **Cache-Datei beschädigt**: Eine ungültige Datei unter `--dataset-cache DIR` wird ignoriert und neu erzeugt. Ein passender Cache-Schlüssel wird bei gleichen Parametern wiederverwendet.
 - **Windows oder fehlende POSIX-Funktionen**: Der Worker nutzt dort `spawn` statt `fork`. `--memory-limit-mb`, `--cpu-limit-sec` und die 2048-Demo-Timer sind nur auf POSIX verfügbar.
 - **Farbausgabe fehlt**: Im Terminal gilt `--color auto`; mit `--color always` erzwingst du Farben, `NO_COLOR` schaltet sie ab. Unter Windows fehlen ggf. ANSI-Farben im alten Terminal.
-- **Tests oder JSON-Encoder fehlen**: Installiere die Abhängigkeiten mit `python3 -m pip install -r requirements.txt`. `orjson` ist optional; ohne es nutzt der Runner die Standardbibliothek.
+- **Tests oder JSON-Encoder fehlen**: Installiere die Abhängigkeiten mit `python3 -m pip install -r requirements-dev.txt` (Tests) oder `python3 -m pip install -r requirements.txt` (nur Laufzeit). `orjson` ist optional; ohne es nutzt der Runner die Standardbibliothek.
 - **Messwerte schwanken**: Nutze `--jobs 1` für Einzelmessungen auf ruhigem Rechner. `--jobs` über 1 markiert der Report als `parallel`.
 
 ### Lizenz und Ressourcen
@@ -273,14 +279,19 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 
 ### Dateien
 
-- `benchmarks/runner.py`: Ablauf, Arbeitsprozess, CLI, JSON- und Markdown-Report.
+- `benchmarks/runner.py`: CLI, Ablaufsteuerung, Worker-Prozess, JSON- und Markdown-Ausgabe.
+- `benchmarks/worker.py`: Worker-Schleife, Messung, Limits und Demo-Timer.
+- `benchmarks/reporting.py`: Statistik, Formatierung und Berichte.
 - `benchmarks/dataset.py`: Testfall-Erzeugung und Primzahltest.
 - `benchmarks/compare_runs.py`: Vergleich zweier Benchmark-JSON-Läufe.
 - `benchmarks/demo_2048.txt`: gespeicherte 2048-Bit-Testzahlen.
 - `algorithms/`: Baselines, Ideen, Vorlage und C++-Anbindung.
 - `native/fast_factor.cpp`: C++20-Kern.
 - `tests/`: Unit-Tests.
-- `Makefile`: Ziele `test`, `bench`, `guard`.
+- `requirements.txt`: gepinnte Laufzeitabhängigkeit (`orjson`).
+- `requirements-dev.txt`: gepinnte Entwicklungsabhängigkeiten (`pytest` und `requirements.txt`).
+- `Makefile`: Ziele `install`, `install-dev`, `test`, `bench`, `guard`.
+- `CHANGELOG.md`: knappe Änderungsübersicht nach PRs.
 - `IDEAS.md`: Liste der Verbesserungsideen.
 
 Die Liste offener Verbesserungen steht in [IDEAS.md](IDEAS.md).
