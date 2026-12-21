@@ -288,7 +288,7 @@ def build_markdown_report(
         "# 🔐 RSAKnacker — Benchmark & Research Report",
         "",
         f"- **Timestamp (UTC):** {datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}",
-        f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine()}` | **{os.cpu_count()} CPU Cores**",
+        f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine() or 'unknown'}` | **{os.cpu_count() or 1} CPU Cores**",
         f"- **Config:** {f'Preset=`{preset}` | ' if preset else ''}"
         f"{f'Parallel=`{jobs} workers` (timings may be distorted) | ' if parallel else ''}"
         f"Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
