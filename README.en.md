@@ -338,6 +338,8 @@ The preset run `quick` (`32,40,48,56` bit, `balanced`, timeout 12 s, 3 samples) 
 - `CHANGELOG.md`: short change overview by PR.
 - `Dockerfile`: reproducible environment with g++ and Python dependencies.
 - `.devcontainer/devcontainer.json`: Codespaces/VS Code dev container based on the Dockerfile.
+- `scripts/generate_report.py`: reproducible run for `REPORT.md` (fixed seed, ≥5 samples).
+- `REPORT.md`: generated benchmark report with measurements and environment.
 - `IDEAS.md`: list of improvement ideas.
 
 Open improvements are listed in [IDEAS.md](IDEAS.md).

@@ -390,6 +390,8 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `CHANGELOG.md`: knappe Änderungsübersicht nach PRs.
 - `Dockerfile`: reproduzierbare Umgebung mit g++ und Python-Abhängigkeiten.
 - `.devcontainer/devcontainer.json`: Codespaces/VS Code Devcontainer auf Basis des Dockerfile.
+- `scripts/generate_report.py`: reproduzierbarer Lauf für `REPORT.md` (fester Seed, ≥5 Samples).
+- `REPORT.md`: generierter Benchmark-Bericht mit Messwerten und Umgebung.
 - `README.en.md`: englische Fassung der README.
 - `IDEAS.md`: Liste der Verbesserungsideen.
 
