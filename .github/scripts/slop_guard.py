@@ -9,6 +9,7 @@ Usage:
   python .github/scripts/slop_guard.py --base <git-ref>
   python .github/scripts/slop_guard.py --files path/to/file
   python .github/scripts/slop_guard.py --all
+  python .github/scripts/slop_guard.py --all --json
 """
 from __future__ import annotations
 
@@ -325,7 +326,14 @@ def main(argv: list[str] | None = None) -> int:
     warnings = [p for p in problems if p["severity"] == "warning"]
 
     if args.json:
-        print(json.dumps({"errors": len(errors), "warnings": len(warnings), "findings": problems}, indent=2))
+        payload = {
+            "schema_version": 1,
+            "ok": not errors,
+            "errors": len(errors),
+            "warnings": len(warnings),
+            "findings": problems,
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
         for item in problems:
             print(f"{item['file']}:{item['line']}: {item['severity']} [{item['rule']}] {item['message']}")

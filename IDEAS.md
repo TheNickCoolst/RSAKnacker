@@ -176,14 +176,14 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 148 README: Architekturüberblick ergänzen
 - [x] 149 README: Beispielausgabe eines quick-Laufs zeigen
 - [x] 150 README: Zeitgewinn 19 s auf ~3,4 s dokumentieren
-- [ ] 151 README: Fehlerbehebungshinweise ergänzen
-- [ ] 152 README: Lizenz und Ressourcenhinweis ergänzen
+- [x] 151 README: Fehlerbehebungshinweise ergänzen
+- [x] 152 README: Lizenz und Ressourcenhinweis ergänzen
 - [x] 153 README: Dateiliste des Repos ergänzen
 - [x] 154 README: Verweis auf IDEAS.md
 - [x] 155 Docstring von build_markdown_report ergänzen
 - [x] 156 Typhinweise in _write_results prüfen
 - [x] 157 Kommentare für das JSON-Schema ergänzen
-- [ ] 158 README auf Rechtschreibung prüfen
+- [x] 158 README auf Rechtschreibung prüfen
 - [ ] 159 CHANGELOG.md anlegen
 - [ ] 160 README: englische Fassung anlegen
 
@@ -202,11 +202,11 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 171 Slop-Guard-Regeln dokumentieren
 - [x] 172 Slop-Guard um Regel für zu lange Funktionen erweitern
 - [ ] 173 Slop-Guard als lokalen pre-commit-Hook nutzen
-- [ ] 174 Slop-Guard --json im CI auswerten
+- [x] 174 Slop-Guard --json im CI auswerten
 - [ ] 175 Abhängigkeiten exakt pinnen
 - [ ] 176 requirements-dev.txt abtrennen
-- [ ] 177 Makefile mit test/bench/guard
-- [ ] 178 Skript für lokalen Vergleich zweier Läufe
+- [x] 177 Makefile mit test/bench/guard
+- [x] 178 Skript für lokalen Vergleich zweier Läufe
 - [ ] 179 Dockerfile für reproduzierbare Läufe
 - [ ] 180 devcontainer für Codespaces
 
