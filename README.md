@@ -136,6 +136,7 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--profile unbalanced` erzeugt Testzahlen mit einem kleinen Faktor (etwa 1/3 der Bits) und einem großen Faktor.
 - `--input-csv PFAD` liest eigene Testzahlen aus einer CSV-Datei: erste Spalte oder eine Kopfzeile mit Spalte `n`. Jede Zeile braucht eine ganze Zahl `n >= 4`; leere Dateien, ungültige Werte und Duplikate brechen mit Exit-Code 2 ab. Das Profil heißt dann `csv`.
 - Die Native-Bibliothek wird beim Start vorgeladen; `latest.json` weist Ladezeit (`native_load_sec`), Version/Fingerprint (`native_library`) und Algorithmus-Importzeit (`algorithm_import_sec`) getrennt aus.
+- Der Python-QS vergrößert sein Siebintervall bis 65536 und dokumentiert Grenzen sowie Messwerte (`last_stats`) in `algorithms/quadratic_sieve.py`.
 
 ### Report-Symbole
 
