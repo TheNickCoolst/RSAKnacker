@@ -387,6 +387,8 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `.github/ISSUE_TEMPLATE/new-idea.md`: Vorlage für neue Ideen.
 - `.github/pull_request_template.md`: PR-Vorlage mit Test- und Slop-Checkliste.
 - `CHANGELOG.md`: knappe Änderungsübersicht nach PRs.
+- `Dockerfile`: reproduzierbare Umgebung mit g++ und Python-Abhängigkeiten.
+- `.devcontainer/devcontainer.json`: Codespaces/VS Code Devcontainer auf Basis des Dockerfile.
 - `README.en.md`: englische Fassung der README.
 - `IDEAS.md`: Liste der Verbesserungsideen.
 

@@ -4,6 +4,8 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- Reproduzierbares `Dockerfile` (Python 3.12 + g++ + native Build) und `.devcontainer/devcontainer.json` für Codespaces/VS Code ergänzt; Validierungstest in `tests/test_docker.py` (#179, #180).
+
 - Vollständige englische README (`README.en.md`) mit wechselseitigem Link in `README.md` angelegt; Dateiliste ergänzt (#160, #196).
 
 - CI-Matrix mit Python `3.12` und `3.13` nachweislich grün in PR #36; IDEAS #137 abgehakt.

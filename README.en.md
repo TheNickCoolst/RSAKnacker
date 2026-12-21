@@ -335,6 +335,8 @@ The preset run `quick` (`32,40,48,56` bit, `balanced`, timeout 12 s, 3 samples) 
 - `.github/ISSUE_TEMPLATE/new-idea.md`: template for new ideas.
 - `.github/pull_request_template.md`: PR template with test and Slop checklist.
 - `CHANGELOG.md`: short change overview by PR.
+- `Dockerfile`: reproducible environment with g++ and Python dependencies.
+- `.devcontainer/devcontainer.json`: Codespaces/VS Code dev container based on the Dockerfile.
 - `IDEAS.md`: list of improvement ideas.
 
 Open improvements are listed in [IDEAS.md](IDEAS.md).

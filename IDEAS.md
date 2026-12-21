@@ -207,8 +207,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 176 requirements-dev.txt abtrennen
 - [x] 177 Makefile mit test/bench/guard
 - [x] 178 Skript für lokalen Vergleich zweier Läufe
-- [ ] 179 Dockerfile für reproduzierbare Läufe
-- [ ] 180 devcontainer für Codespaces
+- [x] 179 Dockerfile für reproduzierbare Läufe
+- [x] 180 devcontainer für Codespaces
 
 ## J. Struktur & Wartbarkeit (181–200)
 
