@@ -324,6 +324,65 @@ def test_cli_tolerates_spaces_in_lists(tmp_path: Path, monkeypatch: pytest.Monke
     assert data["config"]["algorithms"] == ["fermat", "pollard_rho"]
 
 
+def test_presets_are_sorted_and_valid() -> None:
+    assert set(runner_mod.PRESETS) == {"quick", "standard", "extreme"}
+    for sizes in runner_mod.PRESETS.values():
+        assert list(sizes) == sorted(set(sizes))
+        assert all(size >= 16 for size in sizes)
+
+
+def test_cli_preset_quick_sets_bits_and_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--preset", "quick", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["preset"] == "quick"
+    assert data["config"]["bits"] == [32, 40, 48, 56]
+    assert len(data["results"]) == 4
+    assert all(row["status"] == "ok" for row in data["results"])
+    assert "Preset=`quick`" in (tmp_path / "summary.md").read_text()
+
+
+def test_cli_preset_overrides_bits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--preset", "extreme", "--bits", "16,20", "--algorithms", "fermat",
+        "--samples", "1", "--dry-run", "--output-dir", str(tmp_path / "out"),
+    ])
+    main()
+    out = capsys.readouterr().out
+    assert "Dry run: 7 cases" in out and "48-bit" in out and "16-bit" not in out
+
+
+def test_cli_rejects_unknown_preset(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--preset", "turbo"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert "--preset" in capsys.readouterr().err
+
+
+def test_cli_demo_2048_overrides_preset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--demo-2048", "--preset", "quick", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["bits"] == [2048]
+    assert data["config"]["preset"] is None
+
+
 def test_cli_dry_run_prints_cases_without_measuring(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

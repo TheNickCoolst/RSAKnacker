@@ -43,8 +43,13 @@ class CaseResult:
 
 _Outcome = tuple[str, float, list[str] | None, str | None]
 
-RUNNER_VERSION = "1.1.0"
+RUNNER_VERSION = "1.2.0"
 JSON_SCHEMA_VERSION = 1
+PRESETS: dict[str, tuple[int, ...]] = {
+    "quick": (32, 40, 48, 56),
+    "standard": (32, 40, 48, 56, 64, 72),
+    "extreme": (48, 56, 64, 72, 80, 88, 96),
+}
 
 
 @lru_cache(maxsize=16)
@@ -275,6 +280,7 @@ def build_markdown_report(
     profiles: list[str],
     timeout: float,
     samples: int,
+    preset: str | None = None,
 ) -> str:
     """Build the Markdown summary with status counts, leaderboard, tables and curve."""
     status_counts = {status: 0 for status in ("ok", "timeout", "failed", "error")}
@@ -286,7 +292,7 @@ def build_markdown_report(
         "",
         f"- **Timestamp (UTC):** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
         f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine()}` | **{os.cpu_count()} CPU Cores**",
-        f"- **Config:** Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
+        f"- **Config:** {f'Preset=`{preset}` | ' if preset else ''}Bits=`{','.join(map(str, bit_sizes))}` | Samples/Bit=`{samples}` | Timeout=`{timeout}s`",
         f"- **Runner:** {RUNNER_VERSION} | **Status:** {status_counts['ok']} ok, {status_counts['timeout']} timeout, "
         f"{status_counts['failed']} failed, {status_counts['error']} error",
         "",
@@ -514,6 +520,10 @@ def main() -> None:
         help="Use synthetic 2048-bit close-prime examples with Fermat. Overrides bits, profile and algorithms.",
     )
     parser.add_argument("--bits", default="32,40,48,56,64", help="Comma-separated RSA bit sizes")
+    parser.add_argument(
+        "--preset", choices=sorted(PRESETS), default=None,
+        help="Named bit-size preset: quick, standard or extreme. Overrides --bits.",
+    )
     parser.add_argument("--algorithms", default="all", help="Comma-separated algorithm names or 'all'")
     parser.add_argument(
         "--profile",
@@ -560,6 +570,9 @@ def main() -> None:
         parser.error("--interactive requires --demo-2048")
     if args.demo_2048:
         args.bits, args.profile, args.algorithms = "2048", "close_primes", "fermat"
+        args.preset = None
+    elif args.preset:
+        args.bits = ",".join(str(size) for size in PRESETS[args.preset])
 
     try:
         bit_sizes = [int(b.strip()) for b in args.bits.split(",") if b.strip()]
@@ -678,6 +691,7 @@ def _write_results(
             "input_source": "fixtures" if use_fixtures else "generated",
             "bits": bit_sizes,
             "algorithms": algo_names,
+            "preset": args.preset,
             "profile": args.profile,
             "timeout": args.timeout,
             "samples": args.samples,
@@ -706,6 +720,7 @@ def _write_results(
         profiles=profiles,
         timeout=args.timeout,
         samples=args.samples,
+        preset=args.preset,
     )
     if args.demo_2048:
         source = "gespeicherte Testzahlen" if use_fixtures else "neu erzeugte Testzahlen"

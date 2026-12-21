@@ -65,7 +65,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 052 Exit-Code 2 bei Eingabefehlern in der README dokumentieren
 - [x] 053 --dry-run: Suite erzeugen und anzeigen, ohne zu messen
 - [ ] 054 Eingaben aus einer Datei lesen (--bits-file)
-- [ ] 055 Presets per Name aufrufen (--preset quick)
+- [x] 055 Presets per Name aufrufen (--preset quick)
 - [x] 056 Test: unbekannter Algorithmus nennt alle verfügbaren Namen
 - [x] 057 --quiet für weniger Terminal-Ausgabe
 - [ ] 058 Fortschrittsanzeige „Fall x von y“
