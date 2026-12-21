@@ -1181,6 +1181,148 @@ def test_wheel_build_and_constants() -> None:
     assert (first, modulus, sum(steps)) == (5, 6, 6)
 
 
+def test_trial_division_wheel_2310_vs_9699690_cost_and_gain() -> None:
+    import algorithms.trial_division as td
+
+    first_2310, steps_2310, mod_2310 = td._build_wheel(td.WHEEL_PRIMES_2310)
+    first_big, steps_big, mod_big = td._build_wheel(td.WHEEL_PRIMES_9699690)
+    assert mod_2310 == 2310 and len(steps_2310) == 479
+    assert mod_big == 9699690 and len(steps_big) == 1_658_879
+
+    def count_candidates(first: int, steps: tuple[int, ...], limit: int) -> int:
+        d = first
+        count = 1
+        while True:
+            for step in steps:
+                d += step
+                count += 1
+                if d > limit:
+                    return count - 1
+
+    assert count_candidates(first_2310, steps_2310, 100_000) == 20_735
+    assert count_candidates(first_big, steps_big, 100_000) == 17_102
+
+    doc = td.__doc__ or ""
+    assert "2310" in doc and "510510" in doc and "9699690" in doc
+    assert "Decision" in doc and "620.6 ms" in doc
+    custom = td.TrialDivisionFactorizer(td.WHEEL_PRIMES_2310)
+    for n in (15, 49, 101 * 103, 1009 * 1013):
+        res = custom.factor(n)
+        assert res is not None and verify_factors(n, res)
+    assert custom.factor(101) is None
+    with pytest.raises(ValueError):
+        td.TrialDivisionFactorizer(())
+
+
+def test_report_language_english_and_german_default() -> None:
+    failed = CaseResult(
+        algorithm="fermat", category="baseline", profile="balanced", bits=32,
+        sample_index=1, n="15", status="failed", elapsed_sec=0.01, error="Invalid result",
+    )
+    args = ([failed], [32], ["fermat"], ["balanced"], 15.0, 1)
+    german = build_markdown_report(*args)
+    assert "## ❌ Fehlgeschlagene Fälle" in german
+    assert "| Algorithm | Profil | Bits | Sample | N | Status | Error |" in german
+    assert "## 📊 Profil: `balanced`" in german
+    assert "Legende:" in german
+    english = build_markdown_report(*args, lang="en")
+    assert "## ❌ Failed Cases" in english
+    assert "| Algorithm | Profile | Bits | Sample | N | Status | Error |" in english
+    assert "## 📊 Profile: `balanced`" in english
+    assert "Legend:" in english
+    assert "Fehlgeschlagene Fälle" not in english
+    assert "Profil:" not in english
+    assert "Legende:" not in english
+    with pytest.raises(ValueError):
+        build_markdown_report(*args, lang="fr")
+
+
+def test_cli_lang_english_and_invalid_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--quiet", "--lang", "en", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["lang"] == "en"
+    summary = (tmp_path / "summary.md").read_text()
+    assert "Legend:" in summary and "Profile:" in summary
+    assert "Legende:" not in summary
+    monkeypatch.setattr(sys, "argv", ["runner", "--lang", "fr"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert "--lang" in capsys.readouterr().err
+
+
+def test_cli_color_flag_and_auto_tty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    base = [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1", "--timeout", "5",
+    ]
+    monkeypatch.setattr(sys, "argv", [*base, "--color", "always", "--output-dir", str(tmp_path / "always")])
+    main()
+    assert "\033[32m" in capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "argv", [*base, "--color", "never", "--output-dir", str(tmp_path / "never")])
+    main()
+    assert "\033[" not in capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "argv", [*base, "--output-dir", str(tmp_path / "auto")])
+    main()
+    assert "\033[" not in capsys.readouterr().out
+    assert runner_mod._color_enabled("never") is False
+    assert runner_mod._color_enabled("always") is True
+    class FakeTerminal:
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr(runner_mod.sys, "stdout", FakeTerminal())
+    assert runner_mod._color_enabled("auto") is True
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert runner_mod._color_enabled("auto") is False
+    monkeypatch.setattr(sys, "argv", ["runner", "--color", "rainbow"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+
+
+def test_verify_factors_targeted_mutants_are_killed() -> None:
+    assert verify_factors(15, (3, 5)) is True
+    mutants = {
+        "no_lower_bound": (
+            lambda n, r: r is not None and len(r) == 2 and all(isinstance(x, int) for x in r)
+            and r[0] * r[1] == n,
+            (15, (-3, -5)),
+        ),
+        "no_product_check": (
+            lambda n, r: r is not None and len(r) == 2 and all(isinstance(x, int) for x in r)
+            and 1 < r[0] < n and 1 < r[1] < n,
+            (15, (3, 6)),
+        ),
+        "no_int_check": (
+            lambda n, r: r is not None and len(r) == 2 and 1 < r[0] < n and 1 < r[1] < n
+            and r[0] * r[1] == n,
+            (15, (3.0, 5.0)),
+        ),
+        "no_length_check": (
+            lambda n, r: r is not None and len(r) >= 2 and all(isinstance(x, int) for x in r[:2])
+            and 1 < r[0] < n and 1 < r[1] < n and r[0] * r[1] == n,
+            (15, (3, 5, 1)),
+        ),
+    }
+    for name, (mutant, witness) in mutants.items():
+        n, result = witness
+        assert verify_factors(n, result) is False, name
+        assert mutant(n, result) is True, f"mutant {name} was not killed"
+
+
 def test_fermat_and_rho_on_edges() -> None:
     fermat = ALGORITHMS["fermat"]
     assert fermat.factor(49) == (7, 7) and fermat.factor(121) == (11, 11)
