@@ -43,8 +43,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 033 Traceback bei Worker-Fehlern optional im JSON speichern
 - [x] 034 Test: Nach Worker-Neustart bleibt kein Kindprozess zurück
 - [ ] 035 Server-Modus mit einem Worker für mehrere CLI-Aufrufe
-- [ ] 036 SimpleQueue gegen die aktuelle Queue-Konfiguration messen
-- [ ] 037 Prüfen, ob der spawn-Pfad einen `__main__`-Wächter braucht
+- [x] 036 SimpleQueue gegen die aktuelle Queue-Konfiguration messen
+- [x] 037 Prüfen, ob der spawn-Pfad einen `__main__`-Wächter braucht
 - [ ] 038 Worker-Pfad auf Windows testen
 - [x] 039 Strg+C in der Warteschleife sauber behandeln
 - [x] 040 Worker-Abbruch beschleunigen, wenn der Prozess schon beendet ist
@@ -137,7 +137,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 115 Test: jeder Algorithmus hat eine nichtleere Beschreibung
 - [x] 116 Test: Kategorie ist nur „baseline“ oder „idea“
 - [x] 117 Test: trial_division liefert Faktoren mit p <= q
-- [ ] 118 Ideen-Template prüfen und aktualisieren
+- [x] 118 Ideen-Template prüfen und aktualisieren
 - [x] 119 Test: verify_factors akzeptiert Liste und Tupel, lehnt andere Längen ab
 - [x] 120 Test: alle Algorithmen laufen auf Primzahlen ohne Absturz
 

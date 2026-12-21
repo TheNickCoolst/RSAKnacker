@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import random
 import signal
+import subprocess
 import sys
 import time
 
@@ -489,6 +490,68 @@ def test_mp_context_uses_spawn_without_fork(monkeypatch: pytest.MonkeyPatch) -> 
 def test_mp_context_prefers_fork_when_available(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mp, "get_all_start_methods", lambda: ["spawn", "fork"])
     assert runner_mod._get_mp_context().get_start_method() == "fork"
+
+
+def test_worker_queue_choice_documented_with_simplequeue_measurement() -> None:
+    doc = runner_mod._WorkerProcess.__doc__ or ""
+    assert "SimpleQueue" in doc and "Queue" in doc
+    assert "42.0 us/message" in doc and "23.0 us/message" in doc
+    assert "get_nowait" in doc and "cancel_join_thread" in doc
+
+
+def test_spawn_worker_roundtrip_with_main_guard(tmp_path: Path) -> None:
+    repo_root = Path(runner_mod.__file__).resolve().parents[1]
+    script = tmp_path / "spawn_worker_check.py"
+    script.write_text(
+        "from __future__ import annotations\n"
+        "import multiprocessing as mp\n"
+        "import benchmarks.runner as runner\n"
+        "from benchmarks.dataset import BenchmarkCase\n"
+        "def main() -> None:\n"
+        "    runner._get_mp_context = lambda: mp.get_context('spawn')\n"
+        "    case = BenchmarkCase(32, 'balanced', 1, 15)\n"
+        "    res = runner.run_single_case('fermat', 'baseline', case, timeout=10)\n"
+        "    runner._shutdown_worker()\n"
+        "    print(res.status, res.factors, res.error)\n"
+        "if __name__ == '__main__':\n"
+        "    main()\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ, PYTHONPATH=str(repo_root))
+    proc = subprocess.run(
+        [sys.executable, str(script)], cwd=repo_root, env=env,
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "ok ['3', '5'] None" in proc.stdout
+    source = Path(runner_mod.__file__).read_text(encoding="utf-8")
+    assert 'if __name__ == "__main__":\n    main()' in source
+
+
+def test_importing_runner_module_does_not_start_cli() -> None:
+    repo_root = Path(runner_mod.__file__).resolve().parents[1]
+    proc = subprocess.run(
+        [sys.executable, "-c", "import benchmarks.runner"], cwd=repo_root,
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert proc.returncode == 0 and proc.stdout == "" and proc.stderr == ""
+
+
+def test_custom_idea_template_contract() -> None:
+    from algorithms.base import Factorizer
+    from algorithms.custom_idea_template import CustomIdeaTemplate
+
+    template = CustomIdeaTemplate()
+    assert issubclass(CustomIdeaTemplate, Factorizer)
+    assert template.name == "custom_idea_template" and template.name not in ALGORITHMS
+    assert template.description.strip()
+    assert template.category == "idea"
+    assert isinstance(template.last_stats, dict)
+    doc = CustomIdeaTemplate.__doc__ or ""
+    assert "last_stats" in doc and "algorithms/__init__.py" in doc and "verify_factors" in doc
+    with pytest.raises(NotImplementedError):
+        template.factor(15)
+    assert isinstance(template.last_stats, dict)
 
 
 def test_cli_no_isolation_skips_worker(
