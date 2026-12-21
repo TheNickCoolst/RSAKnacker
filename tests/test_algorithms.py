@@ -358,6 +358,81 @@ def test_markdown_report_lists_failed_cases() -> None:
     assert "Fehlgeschlagene Fälle" in report
     assert "1 failed" in report
     assert "Invalid \\| result" in report
+    assert "| `15` | `failed` |" in report
+
+
+def test_markdown_report_shortens_large_n_in_failed_cases() -> None:
+    big_n = "1234567890" * 8
+    failed = CaseResult(
+        algorithm="fermat", category="baseline", profile="balanced", bits=2048,
+        sample_index=1, n=big_n, status="failed", elapsed_sec=0.01,
+        error=f"Invalid result for n={big_n}",
+    )
+    report = build_markdown_report([failed], [2048], ["fermat"], ["balanced"], 15.0, 1)
+    assert big_n not in report
+    assert report.count("12345678...34567890") == 2
+    assert "`12345678...34567890`" in report
+
+
+def test_markdown_report_uses_median_and_separate_timeout_counts() -> None:
+    rows = [
+        CaseResult(
+            algorithm="fermat", category="baseline", profile="balanced", bits=32,
+            sample_index=i, n="15", status="ok", elapsed_sec=t, factors=["3", "5"],
+        )
+        for i, t in enumerate((0.01, 0.02, 0.03, 0.04, 1.0), start=1)
+    ]
+    rows.append(CaseResult(
+        algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
+        sample_index=1, n="15", status="ok", elapsed_sec=0.5, factors=["3", "5"],
+    ))
+    rows.extend(
+        CaseResult(
+            algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
+            sample_index=i, n="15", status="timeout", elapsed_sec=15.0,
+        )
+        for i in (2, 3)
+    )
+    report = build_markdown_report(rows, [32], ["fermat", "pollard_rho"], ["balanced"], 15.0, 3)
+    assert "✅ 0.03 s" in report
+    assert "⚠️ 0.50 s (1 ok, 2 timeout)" in report
+    assert "Runtime Percentiles" in report
+    assert "| `fermat` | 5 | 0.03 s | 0.81 s |" in report
+    assert "| `pollard_rho` | 1 | 0.50 s | 0.50 s |" in report
+
+
+def test_percentile_and_runtime_statistics() -> None:
+    assert runner_mod._percentile([10.0], 95.0) == 10.0
+    assert runner_mod._median([4.0, 1.0, 3.0, 2.0]) == 2.5
+    assert runner_mod._percentile([1.0, 2.0, 3.0, 4.0, 5.0], 95.0) == pytest.approx(4.8)
+    rows = [
+        CaseResult(
+            algorithm="fermat", category="baseline", profile="balanced", bits=32,
+            sample_index=i, n="15", status="ok", elapsed_sec=t, factors=["3", "5"],
+        )
+        for i, t in enumerate((0.01, 0.02, 0.03, 0.04, 1.0), start=1)
+    ]
+    stats = runner_mod._runtime_statistics(rows)
+    assert stats["fermat"] == {
+        "ok_count": 5, "median_sec": 0.03, "p50_sec": 0.03, "p95_sec": pytest.approx(0.808),
+    }
+
+
+def test_cli_writes_statistics_to_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat,pollard_rho", "--profile", "balanced",
+        "--samples", "1", "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert set(data["statistics"]) == {"fermat", "pollard_rho"}
+    for stat in data["statistics"].values():
+        assert stat["ok_count"] == 1
+        assert stat["p50_sec"] == stat["median_sec"]
+        assert stat["p95_sec"] >= stat["median_sec"]
+    summary = (tmp_path / "summary.md").read_text()
+    assert "Runtime Percentiles" in summary
 
 
 def test_cli_rejects_duplicate_algorithms(
