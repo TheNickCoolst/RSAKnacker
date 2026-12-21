@@ -46,7 +46,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 036 SimpleQueue gegen die aktuelle Queue-Konfiguration messen
 - [ ] 037 Prüfen, ob der spawn-Pfad einen `__main__`-Wächter braucht
 - [ ] 038 Worker-Pfad auf Windows testen
-- [ ] 039 Strg+C in der Warteschleife sauber behandeln
+- [x] 039 Strg+C in der Warteschleife sauber behandeln
 - [x] 040 Worker-Abbruch beschleunigen, wenn der Prozess schon beendet ist
 
 ## C. CLI & Eingabevalidierung (041–060)
@@ -103,7 +103,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 084 Test: leere Bitliste wirft ValueError
 - [x] 085 Test: bits < 16 wirft ValueError
 - [x] 086 Test: bits < 16 in generate_suite wirft ValueError
-- [ ] 087 Miller-Rabin-Basen für >64 Bit dokumentieren
+- [x] 087 Miller-Rabin-Basen für >64 Bit dokumentieren
 - [x] 088 Test: is_probable_prime für 0, 1 und negative Zahlen
 - [x] 089 Test: verify_factors lehnt Bool-Werte ab
 - [x] 090 Test: close_primes hält die Mindestdistanz ein
@@ -113,7 +113,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 094 Import eigener Testzahlen aus CSV
 - [ ] 095 Fortschritt beim Erzeugen vieler Fälle anzeigen
 - [ ] 096 Generierte Fälle zwischenspeichern
-- [ ] 097 Kleinere Primzahlsiebung vor Miller-Rabin testen
+- [x] 097 Kleinere Primzahlsiebung vor Miller-Rabin testen
 - [x] 098 Test: Profil „all“ liefert Reihenfolge balanced, close_primes, smooth
 - [x] 099 Test: generate_suite mit verschiedenen Seeds liefert verschiedene Fälle
 - [x] 100 Test: sehr große Bits (>= 128) erzeugen Produkt mit genau der Bitlänge
@@ -152,7 +152,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 127 Test: Bits werden dedupliziert und sortiert
 - [x] 128 Test: Report enthält Status-Zusammenfassung
 - [x] 129 Test: JSON enthält schema_version und runner_version
-- [ ] 130 Test: Worker-Neustart hinterlässt keinen Kindprozess
+- [x] 130 Test: Worker-Neustart hinterlässt keinen Kindprozess
 - [x] 131 Test: --list-algorithms beendet vor der Messung
 - [x] 132 Test: Abdeckung der Registry gegen unbekannte Namen
 - [ ] 133 Test-Abdeckung mit coverage messen

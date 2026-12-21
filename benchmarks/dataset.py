@@ -1,21 +1,47 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import random
 
 
-_SMALL_PRIMES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)
+def _sieve_primes(limit: int) -> tuple[int, ...]:
+    """Return all primes up to limit using a bytearray sieve."""
+    if limit < 2:
+        return ()
+    sieve = bytearray(b"\x01") * (limit + 1)
+    sieve[0:2] = b"\x00\x00"
+    for value in range(2, math.isqrt(limit) + 1):
+        if sieve[value]:
+            start = value * value
+            sieve[start::value] = b"\x00" * (((limit - start) // value) + 1)
+    return tuple(index for index, flag in enumerate(sieve) if flag)
+
+
+_SIEVE_LIMIT = 1000
+_SIEVE_PRIMES = _sieve_primes(_SIEVE_LIMIT)
+# First 13 prime bases: deterministic for n < 3,317,044,064,679,887,385,961,981
+# (about 3.3e24, far above 64-bit). For larger n this is a strong probable-prime test.
+_MR_BASES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41)
 
 
 def is_probable_prime(n: int) -> bool:
-    """Deterministic Miller-Rabin primality test for 64-bit+ integers."""
+    """Miller-Rabin primality test with a small-prime sieve.
+
+    All primes up to 1000 reject composites before any modular exponentiation.
+    Deterministic for n < 3,317,044,064,679,887,385,961,981 using the first 13
+    prime bases in _MR_BASES. For larger integers (including > 64-bit) it is a
+    strong probable-prime test with those bases.
+    """
     if n < 2:
         return False
-    for p in _SMALL_PRIMES:
+    for p in _SIEVE_PRIMES:
         if n == p:
             return True
         if n % p == 0:
             return False
+        if p * p > n:
+            return True
 
     d = n - 1
     s = 0
@@ -23,8 +49,7 @@ def is_probable_prime(n: int) -> bool:
         d //= 2
         s += 1
 
-    # Deterministic bases for n < 3.3e24, strong probable prime above that.
-    for a in _SMALL_PRIMES:
+    for a in _MR_BASES:
         if a >= n:
             continue
         x = pow(a, d, n)

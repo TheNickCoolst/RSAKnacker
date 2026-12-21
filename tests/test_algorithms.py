@@ -1361,3 +1361,94 @@ def test_algorithm_registry_coverage_against_unknown_names() -> None:
         assert f"'{unknown}'" in message
         for name in ALGORITHMS:
             assert name in message
+
+
+def test_ctrl_c_in_interactive_wait_exits_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    def interrupt():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupt)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--demo-2048", "--samples", "1", "--interactive", "--quiet",
+        "--output-dir", str(tmp_path),
+    ])
+    main()
+    assert (tmp_path / "latest.json").exists()
+    assert runner_mod._WORKER is None
+
+
+def test_ctrl_c_during_run_stops_worker_and_exits_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner_mod, "_run_cases", interrupt)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    assert "Abgebrochen" in capsys.readouterr().err
+    assert runner_mod._WORKER is None
+
+
+def test_is_probable_prime_uses_small_prime_sieve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import benchmarks.dataset as dataset_mod
+
+    assert dataset_mod._SIEVE_PRIMES[:5] == (2, 3, 5, 7, 11)
+    assert dataset_mod._SIEVE_PRIMES[-1] <= 1000 and 997 in dataset_mod._SIEVE_PRIMES
+    assert dataset_mod._sieve_primes(30) == (2, 3, 5, 7, 11, 13, 17, 19, 23, 29)
+    assert dataset_mod._sieve_primes(1) == ()
+
+    def fail_pow(*args, **kwargs):
+        raise AssertionError("sieve must reject this number before Miller-Rabin")
+
+    monkeypatch.setattr(dataset_mod, "pow", fail_pow, raising=False)
+    assert dataset_mod.is_probable_prime(991 * 1009) is False
+    assert dataset_mod.is_probable_prime(997) is True
+
+
+def test_miller_rabin_bases_documented_for_64bit_and_larger() -> None:
+    import benchmarks.dataset as dataset_mod
+
+    assert dataset_mod._MR_BASES == (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41)
+    doc = dataset_mod.is_probable_prime.__doc__ or ""
+    assert "3,317,044,064,679,887,385,961,981" in doc
+    assert "strong probable-prime" in doc and "> 64-bit" in doc
+    # Strong pseudoprime to bases 2..37; base 41 must reject it.
+    assert dataset_mod.is_probable_prime(318_665_857_834_031_151_167_461) is False
+    assert dataset_mod.is_probable_prime((1 << 127) - 1) is True
+    assert dataset_mod.is_probable_prime((1 << 128) - 1) is False
+    rng = random.Random(87)
+    case = generate_semiprime(bits=128, rng=rng, profile="balanced")
+    assert dataset_mod.is_probable_prime(case.n) is False
+
+
+def test_worker_restart_leaves_no_child_process() -> None:
+    runner_mod._shutdown_worker()
+    rng = random.Random(130)
+    case = generate_semiprime(bits=32, rng=rng, profile="balanced")
+    hard = generate_semiprime(bits=72, rng=rng, profile="balanced")
+    try:
+        assert run_single_case("pollard_rho", "baseline", case, timeout=5).status == "ok"
+        old_pid = runner_mod._WORKER._proc.pid
+        assert run_single_case("trial_division", "baseline", hard, timeout=0.05).status == "timeout"
+        assert not _pid_alive(old_pid) and runner_mod._WORKER is None
+        assert run_single_case("pollard_rho", "baseline", case, timeout=5).status == "ok"
+        assert runner_mod._WORKER is not None
+        new_pid = runner_mod._WORKER._proc.pid
+        assert new_pid != old_pid and _pid_alive(new_pid)
+        live = [proc.pid for proc in mp.active_children() if proc.is_alive()]
+        assert live == [new_pid]
+    finally:
+        runner_mod._shutdown_worker()
+    assert not any(proc.is_alive() for proc in mp.active_children())

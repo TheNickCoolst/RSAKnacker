@@ -54,6 +54,7 @@ python3 -m benchmarks.runner --demo-2048 --repeat 10 --interactive
 
 Die erste Serie startet sofort. Mit **Enter** berechnest und prüfst du alle
 30 Ergebnisse erneut. Mit **q** und **Enter** beendest du die Sitzung.
+**Strg+C** beendet die Warteschleife sauber und stoppt den Arbeitsprozess.
 Die Sitzung bereitet die Testzahlen einmal vor. Jede Serie ersetzt beide
 Berichte und zeigt die Zusammenfassung sowie mögliche Fehler im Terminal.
 Die Serienzeit umfasst Berechnung, Prüfung und Berichte. Die einmalige
