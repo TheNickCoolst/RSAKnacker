@@ -500,6 +500,93 @@ def test_cli_worker_limit_flags_and_validation(
     runner_mod._WORKER_CPU_LIMIT_SEC = None
 
 
+def test_ecm_stage2_finds_factor_and_documents_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import algorithms.ecm as ecm_mod
+
+    n = 101 * 103
+    assert ecm_mod._ecm_stage2(n, 7, 1, 1, [17]) == 101
+    assert ecm_mod.ECMFactorizer().factor(n) in ((101, 103), (103, 101))
+    doc = ecm_mod.__doc__ or ""
+    assert "Stage 2" in doc and "64" in doc and "B1" in doc and "B2" in doc
+
+    calls = []
+    monkeypatch.setattr(ecm_mod, "_montgomery_ladder", lambda k, x, z, a24, n: (x, z))
+
+    def fake_stage2(*args, **kwargs):
+        calls.append(args)
+        return 7
+
+    monkeypatch.setattr(ecm_mod, "_ecm_stage2", fake_stage2)
+    res = ecm_mod.ECMFactorizer().factor(7 * 11)
+    assert res == (7, 11) and calls
+
+
+def test_load_cases_from_csv_and_validation(tmp_path: Path) -> None:
+    from benchmarks.runner import load_cases_from_csv
+
+    with_header = tmp_path / "with_header.csv"
+    with_header.write_text("n,note\n15,small\n21,small\n143,larger\n", encoding="utf-8")
+    cases = load_cases_from_csv(with_header)
+    assert [(c.n, c.bits, c.profile, c.sample_index) for c in cases] == [
+        (15, 4, "csv", 1), (21, 5, "csv", 2), (143, 8, "csv", 3),
+    ]
+    headerless = tmp_path / "headerless.csv"
+    headerless.write_text(" 15 \n\n21\n", encoding="utf-8")
+    assert [c.n for c in load_cases_from_csv(headerless)] == [15, 21]
+    invalid = {
+        "empty.csv": "\n\n",
+        "header.csv": "bits,note\n4,15\n",
+        "word.csv": "n\nabc\n",
+        "tiny.csv": "n\n1\n",
+        "dupe.csv": "n\n15\n15\n",
+    }
+    for name, content in invalid.items():
+        path = tmp_path / name
+        path.write_text(content, encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_cases_from_csv(path)
+    with pytest.raises(ValueError):
+        load_cases_from_csv(tmp_path / "missing.csv")
+
+
+def test_cli_input_csv_runs_custom_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    csv_path = tmp_path / "cases.csv"
+    csv_path.write_text("n\n15\n21\n143\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--input-csv", str(csv_path), "--algorithms", "fermat",
+        "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["input_source"] == "csv"
+    assert data["config"]["profile"] == "csv"
+    assert data["config"]["bits"] == [4, 5, 8]
+    assert [row["n"] for row in data["results"]] == ["15", "21", "143"]
+    assert all(row["profile"] == "csv" and row["status"] == "ok" for row in data["results"])
+    assert "Profile: `csv`" in (tmp_path / "summary.md").read_text()
+
+
+def test_cli_input_csv_errors_exit_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "bad.csv"
+    bad.write_text("n\nabc\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["runner", "--input-csv", str(bad), "--bits", "32"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+    assert "--input-csv" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "argv", ["runner", "--input-csv", str(bad), "--demo-2048"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+
+
 def test_worker_task_ids_are_unique() -> None:
     ids = [runner_mod._next_task_id() for _ in range(5)]
     assert len(set(ids)) == len(ids) and all(task_id > 0 for task_id in ids)
