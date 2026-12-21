@@ -627,6 +627,53 @@ def _compare_results(current: list[CaseResult], previous: list[dict]) -> list[di
     return rows
 
 
+_REPORT_STRINGS: dict[str, tuple[str, str]] = {
+    "legend": (
+        "Legende: ✅ alle Beispiele ok · ⚠️ nur ein Teil der Beispiele ok · ⏱️ Timeout · ❌ failed oder error",
+        "Legend: ✅ all samples ok · ⚠️ only some samples ok · ⏱️ timeout · ❌ failed or error",
+    ),
+    "lab_warning": (
+        "> **2048-Bit-Labortest** – `close_primes` verwendet absichtlich sehr nahe Primzahlen. "
+        "Die Ergebnisse sind nicht auf reguläre RSA-2048-Schlüssel übertragbar.",
+        "> **2048-bit lab test** – `close_primes` deliberately uses very close primes. "
+        "The results do not transfer to regular RSA-2048 keys.",
+    ),
+    "failed_cases": ("## ❌ Fehlgeschlagene Fälle", "## ❌ Failed Cases"),
+    "profile": ("Profil", "Profile"),
+    "leaderboard": ("## 🏆 Algorithm Leaderboard", "## 🏆 Algorithm Leaderboard"),
+    "percentiles": ("## ⏱️ Runtime Percentiles (median / p50 / p95)", "## ⏱️ Runtime Percentiles (median / p50 / p95)"),
+    "timeout_counts": ("## ⏱️ Timeout Counts", "## ⏱️ Timeout Counts"),
+    "comparison": ("## 🔀 Vergleich mit vorherigem Lauf", "## 🔀 Comparison with Previous Run"),
+    "no_comparison": ("*Keine vergleichbaren Fälle.*", "*No comparable cases.*"),
+    "profile_section": ("## 📊 Profil: `{profile}`", "## 📊 Profile: `{profile}`"),
+    "curve": ("## 📈 Fastest Runtime Curve (`{profile}`)", "## 📈 Fastest Runtime Curve (`{profile}`)"),
+    "curve_title": ("Fastest Factorization Time (ms) — {profile}", "Fastest Factorization Time (ms) — {profile}"),
+    "y_axis_time": ("Time (ms)", "Time (ms)"),
+    "scaling": ("## 🔮 Scaling & RSA-2048 Extrapolation (`{profile}`)", "## 🔮 Scaling & RSA-2048 Extrapolation (`{profile}`)"),
+    "extrapolation_note": (
+        "*Log-lineare Modellrechnung für das Testprofil. Daraus lässt sich keine verlässliche Laufzeit für RSA-2048 ableiten.*",
+        "*Log-linear model for the test profile. It does not give a reliable runtime for RSA-2048.*",
+    ),
+    "runs": (
+        "**{repeat} Durchläufe** mit je {samples} Testzahlen. {passed} von {total} Ergebnissen erfolgreich geprüft.",
+        "**{repeat} runs** with {samples} test numbers each. {passed} of {total} results passed verification.",
+    ),
+    "prep_source_fixtures": ("gespeicherte Testzahlen", "stored test numbers"),
+    "prep_source_generated": ("neu erzeugte Testzahlen", "newly generated test numbers"),
+    "prep_note": (
+        "Einmalige Vorbereitung ({source}) dauerte {duration}. Die Tabelle zeigt die reine Faktorisierungszeit.",
+        "One-time preparation ({source}) took {duration}. The table shows only the factorization time.",
+    ),
+}
+
+
+def _report_text(lang: str) -> dict[str, str]:
+    if lang not in ("de", "en"):
+        raise ValueError("lang must be 'de' or 'en'")
+    index = 0 if lang == "de" else 1
+    return {key: pair[index] for key, pair in _REPORT_STRINGS.items()}
+
+
 def build_markdown_report(
     results: list[CaseResult],
     bit_sizes: list[int],
@@ -639,8 +686,10 @@ def build_markdown_report(
     parallel: bool = False,
     leaderboard_sort: str = "wins",
     comparison: list[dict] | None = None,
+    lang: str = "de",
 ) -> str:
     """Build the Markdown summary with status counts, leaderboard, tables and curve."""
+    text = _report_text(lang)
     status_counts = {status: 0 for status in ("ok", "timeout", "failed", "error")}
     for result in results:
         status_counts[result.status] = status_counts.get(result.status, 0) + 1
@@ -656,16 +705,12 @@ def build_markdown_report(
         f"- **Runner:** {RUNNER_VERSION} | **Status:** {status_counts['ok']} ok, {status_counts['timeout']} timeout, "
         f"{status_counts['failed']} failed, {status_counts['error']} error",
         "",
-        "Legende: ✅ alle Beispiele ok · ⚠️ nur ein Teil der Beispiele ok · ⏱️ Timeout · ❌ failed oder error",
+        text["legend"],
         "",
     ]
 
     if "close_primes" in profiles and 2048 in bit_sizes:
-        lines.extend([
-            "> **2048-Bit-Labortest** – `close_primes` verwendet absichtlich sehr nahe Primzahlen. "
-            "Die Ergebnisse sind nicht auf reguläre RSA-2048-Schlüssel übertragbar.",
-            "",
-        ])
+        lines.extend([text["lab_warning"], ""])
 
     avg_map: dict[tuple[str, str, int], float] = {}
     for prof in profiles:
@@ -677,9 +722,9 @@ def build_markdown_report(
 
     failed_cases = [r for r in results if r.status in ("failed", "error")]
     if failed_cases:
-        lines.append("## ❌ Fehlgeschlagene Fälle")
+        lines.append(text["failed_cases"])
         lines.append("")
-        lines.append("| Algorithm | Profil | Bits | Sample | N | Status | Error |")
+        lines.append(f"| Algorithm | {text['profile']} | Bits | Sample | N | Status | Error |")
         lines.append("|---|---|---|---|---|---|---|")
         for r in failed_cases:
             err = _shorten_error(r.error or "").replace("|", "\\|").replace("\n", " ")
@@ -689,7 +734,7 @@ def build_markdown_report(
             )
         lines.append("")
 
-    lines.append("## 🏆 Algorithm Leaderboard")
+    lines.append(text["leaderboard"])
     lines.append("")
     lines.append(
         "| Rank | Algorithm | Type | Max Bits Factored (test data) | Wins | Timeouts "
@@ -737,7 +782,7 @@ def build_markdown_report(
 
     statistics = _runtime_statistics(results)
     if statistics:
-        lines.append("## ⏱️ Runtime Percentiles (median / p50 / p95)")
+        lines.append(text["percentiles"])
         lines.append("")
         lines.append("| Algorithm | OK Runs | Median (p50) | p95 |")
         lines.append("|---|---|---|---|")
@@ -760,7 +805,7 @@ def build_markdown_report(
         labels = ", ".join(f'"{algo}"' for algo in algo_names)
         bars = ", ".join(str(timeout_counts[algo]) for algo in algo_names)
         lines.extend([
-            "## ⏱️ Timeout Counts",
+            text["timeout_counts"],
             "",
             "```mermaid",
             "xychart-beta",
@@ -773,11 +818,11 @@ def build_markdown_report(
         ])
 
     if comparison is not None:
-        lines.extend(["## 🔀 Vergleich mit vorherigem Lauf", ""])
+        lines.extend([text["comparison"], ""])
         if not comparison:
-            lines.extend(["*Keine vergleichbaren Fälle.*", ""])
+            lines.extend([text["no_comparison"], ""])
         else:
-            lines.append("| Algorithm | Profil | Bits | Previous | Current | Delta | Factor |")
+            lines.append(f"| Algorithm | {text['profile']} | Bits | Previous | Current | Delta | Factor |")
             lines.append("|---|---|---|---|---|---|---|")
             for row in comparison:
                 prev_s = row.get("previous_sec")
@@ -795,7 +840,7 @@ def build_markdown_report(
             lines.append("")
 
     for prof in profiles:
-        lines.append(f"## 📊 Profil: `{prof}`")
+        lines.append(text["profile_section"].format(profile=prof))
         lines.append("")
         header = "| Bits | " + " | ".join(f"`{name}`" for name in algo_names) + " | 🏆 Fastest |"
         sep = "|---|" + "|".join("---" for _ in algo_names) + "|---|"
@@ -858,13 +903,13 @@ def build_markdown_report(
         y_ms = ", ".join(f"{t * 1000.0:.2f}" for _, t in points)
         lines.extend(
             [
-                f"## 📈 Fastest Runtime Curve (`{prof}`)",
+                text["curve"].format(profile=prof),
                 "",
                 "```mermaid",
                 "xychart-beta",
-                f'    title "Fastest Factorization Time (ms) — {prof}"',
+                f'    title "{text["curve_title"].format(profile=prof)}"',
                 f"    x-axis [{x_labels}]",
-                '    y-axis "Time (ms)"',
+                f'    y-axis "{text["y_axis_time"]}"',
                 f"    line [{y_ms}]",
                 "```",
                 "",
@@ -874,11 +919,9 @@ def build_markdown_report(
     if len(primary_points) < 2:
         return "\n".join(lines).rstrip() + "\n"
 
-    lines.append(f"## 🔮 Scaling & RSA-2048 Extrapolation (`{primary_prof}`)")
+    lines.append(text["scaling"].format(profile=primary_prof))
     lines.append("")
-    lines.append(
-        "*Log-lineare Modellrechnung für das Testprofil. Daraus lässt sich keine verlässliche Laufzeit für RSA-2048 ableiten.*"
-    )
+    lines.append(text["extrapolation_note"])
     lines.append("")
     lines.append("| Algorithm | Growth / +8 Bits | Est. RSA-128 | Est. RSA-256 | Est. RSA-512 | Est. RSA-1024 | Est. RSA-2048 |")
     lines.append("|---|---|---|---|---|---|---|")
@@ -936,6 +979,25 @@ def build_csv(results: list[CaseResult]) -> str:
             "error": result.error or "",
         })
     return buffer.getvalue()
+
+
+_COLOR_CODES = {"ok": "32", "timeout": "33", "failed": "31", "error": "31"}
+
+
+def _color_enabled(mode: str) -> bool:
+    if mode == "never":
+        return False
+    if mode == "always":
+        return True
+    return bool(getattr(sys.stdout, "isatty", lambda: False)()) and not os.environ.get("NO_COLOR")
+
+
+def _format_progress_status(status: str, mode: str) -> str:
+    padded = f"{status:7s}"
+    if not _color_enabled(mode):
+        return padded
+    code = _COLOR_CODES.get(status)
+    return f"\033[{code}m{padded}\033[0m" if code else padded
 
 
 @contextmanager
@@ -1010,6 +1072,14 @@ def main() -> None:
     parser.add_argument(
         "--leaderboard-sort", choices=["wins", "max_bits"], default="wins",
         help="Leaderboard order: wins (default) or max_bits.",
+    )
+    parser.add_argument(
+        "--lang", choices=["de", "en"], default="de",
+        help="Language of the Markdown report: de (default) or en.",
+    )
+    parser.add_argument(
+        "--color", choices=["auto", "always", "never"], default="auto",
+        help="Color terminal progress output: auto (TTY only, default), always or never.",
     )
     parser.add_argument(
         "--compare", default=None, metavar="PATH",
@@ -1270,7 +1340,7 @@ def _run_cases(
                             print(
                                 f"Fall {progress} von {total_cases} | "
                                 f"[{label}{prof} | {bits:3d}-bit | #{case.sample_index}] "
-                                f"{algo.name:22s} -> {res.status:7s} ({_format_duration(res.elapsed_sec)})",
+                                f"{algo.name:22s} -> {_format_progress_status(res.status, args.color)} ({_format_duration(res.elapsed_sec)})",
                                 flush=True,
                             )
                         results.append(res)
@@ -1324,7 +1394,7 @@ def _run_cases_parallel(
             print(
                 f"Fall {progress} von {total_cases} | "
                 f"[parallel {prof} | {bits:3d}-bit | #{case.sample_index}] "
-                f"{name:22s} -> {res.status:7s} ({_format_duration(elapsed)})",
+                f"{name:22s} -> {_format_progress_status(res.status, args.color)} ({_format_duration(elapsed)})",
                 flush=True,
             )
         results.append(res)
@@ -1357,6 +1427,8 @@ def _write_results(
             "seed": args.seed,
             "warmup": args.warmup,
             "leaderboard_sort": args.leaderboard_sort,
+            "lang": args.lang,
+            "color": args.color,
             "memory_limit_mb": args.memory_limit_mb,
             "cpu_limit_sec": args.cpu_limit_sec,
             "no_isolation": args.no_isolation,
@@ -1404,17 +1476,20 @@ def _write_results(
         parallel=parallel,
         leaderboard_sort=args.leaderboard_sort,
         comparison=comparison,
+        lang=args.lang,
     )
     if args.demo_2048:
-        source = "gespeicherte Testzahlen" if use_fixtures else "neu erzeugte Testzahlen"
+        report_text = _report_text(args.lang)
+        source_key = "prep_source_fixtures" if use_fixtures else "prep_source_generated"
+        source = report_text[source_key]
         if args.repeat > 1:
             passed = sum(r.status == "ok" for r in results)
-            md_report += (
-                f"\n**{args.repeat} Durchläufe** mit je {args.samples} Testzahlen. "
-                f"{passed} von {len(results)} Ergebnissen erfolgreich geprüft.\n"
-            )
-        md_report += f"\nEinmalige Vorbereitung ({source}) dauerte {_format_duration(prep_seconds)}. "
-        md_report += "Die Tabelle zeigt die reine Faktorisierungszeit.\n"
+            md_report += "\n" + report_text["runs"].format(
+                repeat=args.repeat, samples=args.samples, passed=passed, total=len(results)
+            ) + "\n"
+        md_report += "\n" + report_text["prep_note"].format(
+            source=source, duration=_format_duration(prep_seconds)
+        ) + "\n"
     write_report("summary.md", md_report.encode("utf-8"))
     if not args.quiet:
         print("\n" + md_report)

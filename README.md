@@ -126,6 +126,9 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--bits-file PFAD` liest Bitgrößen aus einer Datei (Komma, Leerzeichen oder Zeilen; `#`-Kommentare werden ignoriert).
 - `--warmup` führt vor der Messung je Algorithmus einen Aufwärmfall aus, der nicht in die Ergebnisse zählt.
 - `--leaderboard-sort wins|max_bits` wählt die Leaderboard-Reihenfolge (Standard: `wins`).
+- `--lang de|en` wählt die Sprache des Markdown-Reports (Standard: `de`).
+- `--color auto|always|never` steuert die farbige Terminal-Ausgabe (Standard: `auto`, also nur im Terminal).
+- `trial_division` nutzt standardmäßig das Rad 510510; der Docstring vergleicht die Räder 2310, 510510 und 9699690 inklusive Startkosten.
 - Ohne `--quiet` zeigt der Runner je Fall eine kompakte Zeile mit `Fall x von y`.
 - `--compare PFAD` vergleicht den Lauf mit einer früheren `latest.json` und ergänzt Report und JSON um eine Diff-Tabelle.
 - `--memory-limit-mb N` setzt im Worker ein Speicherlimit (`RLIMIT_AS`, nur POSIX).

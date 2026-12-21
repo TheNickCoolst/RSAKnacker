@@ -6,7 +6,7 @@ Die Nummern sind fest und werden nicht verschoben.
 ## A. Performance & Benchmark-Tempo (001–020)
 
 - [x] 001 Fälle parallel auf mehreren Kernen rechnen und im Report als „parallel“ kennzeichnen (verfälscht Einzelmessungen)
-- [ ] 002 Trial-Division mit Rad 9699690 testen und Startkosten gegen Rechengewinn abwägen
+- [x] 002 Trial-Division mit Rad 9699690 testen und Startkosten gegen Rechengewinn abwägen
 - [ ] 003 Trial-Division in C++ als Idee ergänzen, nicht als Baseline
 - [x] 004 Native C++-Bibliothek beim Start vorladen und Ladezeit getrennt ausweisen
 - [x] 005 Importzeit aller Algorithmen messen und in latest.json schreiben
@@ -85,13 +85,13 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 069 schema_version im JSON ergänzen
 - [x] 070 Option für kompaktes latest.json
 - [x] 071 Zusammenfassung der Status-Zählung im Report-Kopf
-- [ ] 072 Report-Sprache Deutsch/Englisch wählbar
+- [x] 072 Report-Sprache Deutsch/Englisch wählbar
 - [x] 073 Mermaid-Diagramm für Timeout-Zählung
 - [x] 074 Test: Report enthält Legende und Version
 - [x] 075 Leere Zeilen am Reportende entfernen
 - [x] 076 Profil-Spalte im Report klar benennen
 - [x] 077 Große n-Werte in Fehlerlisten kürzen (Anfang und Ende)
-- [ ] 078 Farbige Terminal-Ausgabe optional
+- [x] 078 Farbige Terminal-Ausgabe optional
 - [x] 079 GITHUB_STEP_SUMMARY nur einmal pro Lauf schreiben
 - [x] 080 Vergleich zweier Läufe im Report (Diff)
 
@@ -160,7 +160,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 135 Konftest für gemeinsame Fixtures
 - [ ] 136 Tests auf Windows ausführen
 - [ ] 137 Tests unter Python 3.12 und 3.13 laufen lassen
-- [ ] 138 Mutationstest für verify_factors
+- [x] 138 Mutationstest für verify_factors
 - [x] 139 Testdaten für demo_2048 prüfen (Länge, Bitlänge, Primzahlen)
 - [x] 140 Test: demo_2048.txt enthält nur 2048-Bit-Zahlen
 
