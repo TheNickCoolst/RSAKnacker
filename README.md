@@ -96,6 +96,21 @@ Tests:
 python3 -m pytest -q
 ```
 
+Tests, Benchmark und Slop-Guard über das Makefile:
+
+```bash
+make test
+make bench
+make guard
+```
+
+Zwei Benchmark-JSON-Läufe lokal vergleichen (Speedup, Delta und Status-Änderungen):
+
+```bash
+python3 -m benchmarks.compare_runs results/old/latest.json results/latest.json
+python3 -m benchmarks.compare_runs results/old/latest.json results/latest.json --json
+```
+
 Native-Bibliothek neu bauen (macOS/Linux, g++):
 
 ```bash
@@ -116,6 +131,7 @@ Der Guard prüft geänderte Zeilen, explizite Dateien oder alle Dateien. Fehler 
 - Warnungen: `console.log`/`console.debug`, `TODO`/`FIXME`/`XXX` und Python-Funktionen über 150 Zeilen (`long-function`).
 - Bestehende Ausnahmen für lange Funktionen: `build_markdown_report` und `main` in `benchmarks/runner.py`.
 - `# slop-ignore` unterdrückt einen Befund in dieser Zeile; bei Funktionen steht `# slop-ignore` in der `def`-Zeile.
+- `--json` gibt strukturiertes JSON mit `schema_version`, `ok`, `errors`, `warnings` und `findings` aus. Bei Fehlern bleibt der Exit-Code 1.
 
 ### Architekturüberblick
 
@@ -124,7 +140,9 @@ Der Guard prüft geänderte Zeilen, explizite Dateien oder alle Dateien. Fehler 
 - `algorithms/*.py`: Python-Baselines und Ideen; `cpp_factorizers.py` bindet die C++20-Modi aus `native/fast_factor.cpp` per `ctypes` an.
 - `benchmarks/dataset.py`: deterministische Testfall-Erzeugung, Miller-Rabin-Test und JSON-Cache.
 - `benchmarks/runner.py`: CLI, isolierter Arbeitsprozess mit Queue und Neustart, CSV/JSON/Markdown-Berichte.
+- `benchmarks/compare_runs.py`: lokaler Vergleich zweier `latest.json`-Läufe mit Speedup- und Status-Diff.
 - `tests/`: Unit- und Eigenschaftstests; `tests/conftest.py` enthält gemeinsame Fixtures.
+- `Makefile`: Ziele `test`, `bench` und `guard` für lokale Abläufe.
 
 ### Beispielausgabe `--preset quick`
 
@@ -233,14 +251,36 @@ brauchte vorher etwa 19 s. Mit wiederverwendetem Arbeitsprozess und
 Wheel-510510-Trial-Division braucht er bei ruhigem Rechner etwa 3,4 s. Das sind
 rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 
+### Fehlerbehebung
+
+- **Native-Bibliothek fehlt oder kein g++**: Baue `native/libfast_factor.so` mit dem Befehl oben oder installiere g++. Ohne C++-Bibliothek schlagen C++-Algorithmen mit einer klaren Meldung fehl; Python-Algorithmen laufen weiter.
+- **Eingabefehler, Exit-Code 2**: Prüfe `--bits` (ab 16), `--timeout` (> 0), `--samples` (>= 1), doppelte `--algorithms` und unbekannte Presets. Die Meldung auf `stderr` nennt das falsche Argument.
+- **Worker startet neu oder Timeout**: `worker_restarts` und `worker_restart_reasons` in `latest.json` zeigen die Ursache. Erhöhe `--timeout`, prüfe `--memory-limit-mb`/`--cpu-limit-sec` oder nutze für Debugging `--no-isolation`.
+- **`--repeat` oder `--interactive` abgelehnt**: Beide Optionen brauchen `--demo-2048`.
+- **Cache-Datei beschädigt**: Eine ungültige Datei unter `--dataset-cache DIR` wird ignoriert und neu erzeugt. Ein passender Cache-Schlüssel wird bei gleichen Parametern wiederverwendet.
+- **Windows oder fehlende POSIX-Funktionen**: Der Worker nutzt dort `spawn` statt `fork`. `--memory-limit-mb`, `--cpu-limit-sec` und die 2048-Demo-Timer sind nur auf POSIX verfügbar.
+- **Farbausgabe fehlt**: Im Terminal gilt `--color auto`; mit `--color always` erzwingst du Farben, `NO_COLOR` schaltet sie ab. Unter Windows fehlen ggf. ANSI-Farben im alten Terminal.
+- **Tests oder JSON-Encoder fehlen**: Installiere die Abhängigkeiten mit `python3 -m pip install -r requirements.txt`. `orjson` ist optional; ohne es nutzt der Runner die Standardbibliothek.
+- **Messwerte schwanken**: Nutze `--jobs 1` für Einzelmessungen auf ruhigem Rechner. `--jobs` über 1 markiert der Report als `parallel`.
+
+### Lizenz und Ressourcen
+
+- Im Repository liegt keine `LICENSE`-Datei. Kläre die Nutzungsrechte mit dem Eigentümer des Repositories, bevor du den Code weiterverwendest.
+- Das Projekt nutzt nur freie Software und die GitHub-Actions-Free-Stufe. Es gibt keine kostenpflichtigen APIs oder Dienste.
+- Benchmarks brauchen lokale CPU-Zeit und Arbeitsspeicher. `--jobs`, `--memory-limit-mb` und `--cpu-limit-sec` begrenzen oder verteilen die Last.
+- Die native C++-Engine ist für Eingaben bis 250 Bit ausgelegt. Der 2048-Bit-Labortest nutzt künstliche nahe Primzahlen und sagt nichts über reguläre RSA-2048-Schlüssel aus.
+- Der optionale JSON-Cache (`--dataset-cache`) und die Ergebnisdateien liegen nur lokal im gewählten Verzeichnis.
+
 ### Dateien
 
 - `benchmarks/runner.py`: Ablauf, Arbeitsprozess, CLI, JSON- und Markdown-Report.
 - `benchmarks/dataset.py`: Testfall-Erzeugung und Primzahltest.
+- `benchmarks/compare_runs.py`: Vergleich zweier Benchmark-JSON-Läufe.
 - `benchmarks/demo_2048.txt`: gespeicherte 2048-Bit-Testzahlen.
 - `algorithms/`: Baselines, Ideen, Vorlage und C++-Anbindung.
 - `native/fast_factor.cpp`: C++20-Kern.
 - `tests/`: Unit-Tests.
+- `Makefile`: Ziele `test`, `bench`, `guard`.
 - `IDEAS.md`: Liste der Verbesserungsideen.
 
 Die Liste offener Verbesserungen steht in [IDEAS.md](IDEAS.md).

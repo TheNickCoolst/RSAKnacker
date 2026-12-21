@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 from types import ModuleType
 
@@ -62,3 +63,36 @@ def test_existing_repo_has_no_long_function_findings() -> None:
 @pytest.mark.parametrize("name", ["build_markdown_report", "main"])
 def test_known_runner_exceptions_are_documented(name: str) -> None:
     assert ("benchmarks/runner.py", name) in slop_guard.LONG_FUNCTION_EXCEPTIONS
+
+
+def test_json_output_reports_errors_warnings_and_findings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    demo = tmp_path / "demo.py"
+    demo.write_text("# TODO later\ntry:\n    pass\nexcept:\n    pass\n", encoding="utf-8")  # slop-ignore: test fixture marker
+    code = slop_guard.main([
+        "--root", str(tmp_path), "--files", "demo.py", "--json", "--no-workflows",
+    ])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert payload["schema_version"] == 1
+    assert payload["ok"] is False
+    assert payload["errors"] == 1 and payload["warnings"] == 1
+    rules = {item["rule"] for item in payload["findings"]}
+    assert rules == {"bare-except", "cleanup"}
+    assert all(item["file"] == "demo.py" for item in payload["findings"])
+
+
+def test_json_output_ok_when_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean = tmp_path / "clean.py"
+    clean.write_text("x = 1\n", encoding="utf-8")
+    code = slop_guard.main([
+        "--root", str(tmp_path), "--files", "clean.py", "--json", "--no-workflows",
+    ])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload == {
+        "schema_version": 1, "ok": True, "errors": 0, "warnings": 0, "findings": [],
+    }
