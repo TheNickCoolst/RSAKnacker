@@ -270,6 +270,93 @@ def test_leaderboard_sort_by_max_bits() -> None:
     assert bits_report.index("| #1 | `fermat`") < bits_report.index("| #2 | `pollard_rho`")
 
 
+def test_environment_cpu_and_memory_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    env = data["environment"]
+    assert isinstance(env["cpu_model"], str) and env["cpu_model"]
+    assert env["cpu_count_logical"] >= 1
+    assert env["cpu_count_physical"] is None or env["cpu_count_physical"] >= 1
+    assert isinstance(data["results"][0]["peak_rss_kb"], int)
+    assert data["results"][0]["peak_rss_kb"] > 0
+
+
+def test_mermaid_curves_for_multiple_profiles() -> None:
+    rows = []
+    for prof in ("balanced", "close_primes"):
+        for bits in (32, 40):
+            rows.append(CaseResult(
+                algorithm="fermat", category="baseline", profile=prof, bits=bits,
+                sample_index=1, n="15", status="ok", elapsed_sec=0.01 * bits,
+                factors=["3", "5"],
+            ))
+    report = build_markdown_report(rows, [32, 40], ["fermat"], ["balanced", "close_primes"], 15.0, 1)
+    assert "Fastest Runtime Curve (`balanced`)" in report
+    assert "Fastest Runtime Curve (`close_primes`)" in report
+    assert report.count("xychart-beta") == 2
+
+
+def test_timeout_mermaid_chart_only_when_timeouts_exist() -> None:
+    ok = CaseResult(
+        algorithm="fermat", category="baseline", profile="balanced", bits=32,
+        sample_index=1, n="15", status="ok", elapsed_sec=0.01, factors=["3", "5"],
+    )
+    timeout = CaseResult(
+        algorithm="pollard_rho", category="baseline", profile="balanced", bits=32,
+        sample_index=1, n="15", status="timeout", elapsed_sec=15.0,
+    )
+    with_timeout = build_markdown_report(
+        [ok, timeout], [32], ["fermat", "pollard_rho"], ["balanced"], 15.0, 1
+    )
+    assert "Timeout Counts" in with_timeout
+    assert 'bar [0, 1]' in with_timeout
+    without_timeout = build_markdown_report([ok], [32], ["fermat"], ["balanced"], 15.0, 1)
+    assert "Timeout Counts" not in without_timeout
+
+
+def test_cli_compare_against_previous_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    previous_dir = tmp_path / "previous"
+    current_dir = tmp_path / "current"
+    base_argv = [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--quiet",
+    ]
+    monkeypatch.setattr(sys, "argv", [*base_argv, "--output-dir", str(previous_dir)])
+    main()
+    monkeypatch.setattr(sys, "argv", [
+        *base_argv, "--compare", str(previous_dir / "latest.json"),
+        "--output-dir", str(current_dir),
+    ])
+    main()
+    data = json.loads((current_dir / "latest.json").read_text())
+    rows = data["comparison"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row["algorithm"], row["profile"], row["bits"]) == ("fermat", "balanced", 32)
+    assert row["previous_sec"] > 0 and row["current_sec"] > 0
+    assert row["delta_sec"] == pytest.approx(row["current_sec"] - row["previous_sec"], abs=1e-5)
+    summary = (current_dir / "summary.md").read_text()
+    assert "Vergleich mit vorherigem Lauf" in summary
+    assert "| Algorithm | Profile | Bits | Previous | Current | Delta | Factor |" in summary
+
+
+def test_cli_compare_invalid_file_exits_with_code_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bad = tmp_path / "bad.json"
+    bad.write_text("not json", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["runner", "--bits", "32", "--compare", str(bad)])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 2
+
+
 def test_worker_task_ids_are_unique() -> None:
     ids = [runner_mod._next_task_id() for _ in range(5)]
     assert len(set(ids)) == len(ids) and all(task_id > 0 for task_id in ids)
@@ -280,7 +367,7 @@ def test_worker_discards_stale_reply_for_old_task_id() -> None:
     try:
         rng = random.Random(5)
         case = generate_semiprime(bits=28, rng=rng, profile="balanced")
-        worker._results.put((0, "ok", 0.001, ["1", "1"], None))
+        worker._results.put((0, "ok", 0.001, ["1", "1"], None, None))
         outcome = worker.run("pollard_rho", case.n, timeout=5)
         assert outcome[0] == "ok"
         assert outcome[2] is not None and verify_factors(case.n, tuple(map(int, outcome[2])))
@@ -378,8 +465,9 @@ def test_cli_csv_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert len(rows) == len(data["results"]) == 2
     assert list(rows[0]) == [
         "algorithm", "category", "profile", "bits", "sample_index", "run_index",
-        "n", "status", "elapsed_sec", "factors", "error",
+        "n", "status", "elapsed_sec", "peak_rss_kb", "factors", "error",
     ]
+    assert rows[0]["peak_rss_kb"] != ""
     for row, result in zip(rows, data["results"]):
         assert row["algorithm"] == result["algorithm"] == "fermat"
         assert row["n"] == result["n"] and row["status"] == "ok"
@@ -402,7 +490,9 @@ def test_cli_compact_json_is_smaller(tmp_path: Path, monkeypatch: pytest.MonkeyP
     pretty = json.loads(outputs["pretty"])
     compact = json.loads(outputs["compact"])
     assert pretty["config"] == compact["config"]
-    strip_time = lambda rows: [{k: v for k, v in row.items() if k != "elapsed_sec"} for row in rows]
+    strip_time = lambda rows: [
+        {k: v for k, v in row.items() if k not in ("elapsed_sec", "peak_rss_kb")} for row in rows
+    ]
     assert strip_time(pretty["results"]) == strip_time(compact["results"])
     assert len(outputs["compact"]) < len(outputs["pretty"])
     assert b"\n" not in outputs["compact"]

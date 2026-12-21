@@ -18,9 +18,16 @@ from pathlib import Path
 import platform
 import queue
 import signal
+import subprocess
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING
+
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows has no resource module
+    resource = None
 
 if TYPE_CHECKING:
     import multiprocessing as mp
@@ -44,9 +51,10 @@ class CaseResult:
     factors: list[str] | None = None
     error: str | None = None
     run_index: int = 1
+    peak_rss_kb: int | None = None
 
 
-_Outcome = tuple[str, float, list[str] | None, str | None]
+_Outcome = tuple[str, float, list[str] | None, str | None, int | None]
 
 RUNNER_VERSION = "1.2.0"
 JSON_SCHEMA_VERSION = 1
@@ -65,14 +73,61 @@ def _decimal(value: int) -> str:
     return str(value)
 
 
+def _peak_rss_kb() -> int | None:
+    if resource is None:
+        return None
+    value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # macOS reports bytes, Linux reports kilobytes.
+    return int(value // 1024) if sys.platform == "darwin" else int(value)
+
+
+def _cpu_info() -> dict[str, object]:
+    model = (platform.processor() or "").strip() or platform.machine() or "unknown"
+    physical: int | None = None
+    if sys.platform == "darwin":
+        for key, target in (("machdep.cpu.brand_string", "model"), ("hw.physicalcpu", "physical")):
+            try:
+                out = subprocess.run(
+                    ["sysctl", "-n", key], capture_output=True, text=True, timeout=1, check=False
+                )
+                value = out.stdout.strip()
+                if out.returncode == 0 and value:
+                    if target == "model":
+                        model = value
+                    else:
+                        physical = int(value)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
+    elif sys.platform.startswith("linux"):
+        try:
+            cores: set[tuple[str, str]] = set()
+            physical_id = core_id = ""
+            for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.lower().startswith("model name") and model == platform.machine():
+                    model = line.split(":", 1)[1].strip()
+                elif line.lower().startswith("physical id"):
+                    physical_id = line.split(":", 1)[1].strip()
+                elif line.lower().startswith("core id"):
+                    core_id = line.split(":", 1)[1].strip()
+                elif not line.strip() and core_id:
+                    cores.add((physical_id, core_id))
+                    core_id = ""
+            physical = len(cores) or None
+        except OSError:
+            pass
+    logical = os.cpu_count() or 1
+    return {"cpu_model": model, "cpu_count_logical": logical, "cpu_count_physical": physical}
+
+
 def _measure(algo_name: str, n: int) -> _Outcome:
     algo = ALGORITHMS[algo_name]
     t0 = time.perf_counter()
     res = algo.factor(n)
     elapsed = time.perf_counter() - t0
+    peak = _peak_rss_kb()
     if res is None or not verify_factors(n, res):
-        return "failed", elapsed, None, f"Invalid result: {res}"
-    return "ok", elapsed, [_decimal(p) for p in sorted(res)], None
+        return "failed", elapsed, None, f"Invalid result: {res}", peak
+    return "ok", elapsed, [_decimal(p) for p in sorted(res)], None, peak
 
 
 def _next_task_id() -> int:
@@ -89,7 +144,7 @@ def _worker_loop(tasks: mp.Queue, results: mp.Queue) -> None:
         try:
             results.put((task_id, *_measure(algo_name, n)))
         except Exception as exc:
-            results.put((task_id, "error", 0.0, None, f"{type(exc).__name__}: {exc}"))
+            results.put((task_id, "error", 0.0, None, f"{type(exc).__name__}: {exc}", None))
 
 
 def _demo_expired(signum, frame):
@@ -120,9 +175,9 @@ def _run_demo_fixture(n: int, timeout: float) -> _Outcome:
         signal.setitimer(signal.ITIMER_REAL, timeout)
         return _measure("fermat", n)
     except TimeoutError:
-        return "timeout", timeout, None, None
+        return "timeout", timeout, None, None, _peak_rss_kb()
     except Exception as exc:
-        return "error", 0.0, None, f"{type(exc).__name__}: {exc}"
+        return "error", 0.0, None, f"{type(exc).__name__}: {exc}", None
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
 
@@ -157,7 +212,7 @@ class _WorkerProcess:
 
     def run(self, algo_name: str, n: int, timeout: float) -> _Outcome:
         if not self._proc.is_alive():
-            return "error", 0.0, None, "Worker exited without returning a result"
+            return "error", 0.0, None, "Worker exited without returning a result", None
 
         task_id = _next_task_id()
         self._tasks.put((task_id, algo_name, n))
@@ -165,18 +220,18 @@ class _WorkerProcess:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return "timeout", timeout, None, None
+                return "timeout", timeout, None, None, None
             try:
                 reply = self._results.get(timeout=min(remaining, 0.05))
             except queue.Empty:
                 if not self._proc.is_alive():
-                    return "error", 0.0, None, "Worker exited without returning a result"
+                    return "error", 0.0, None, "Worker exited without returning a result", None
                 continue
             # Drop late replies from earlier tasks so they never answer a new case.
-            if not isinstance(reply, tuple) or len(reply) != 5 or reply[0] != task_id:
+            if not isinstance(reply, tuple) or len(reply) != 6 or reply[0] != task_id:
                 continue
-            _, status, elapsed, factors, err = reply
-            return status, elapsed, factors, err
+            _, status, elapsed, factors, err, peak_rss_kb = reply
+            return status, elapsed, factors, err, peak_rss_kb
 
     def _close_queues(self) -> None:
         # Discard any late replies before closing the queues.
@@ -277,7 +332,7 @@ class _WorkerPool:
             for future in futures:
                 future.result()
         return [
-            item if item is not None else ("error", 0.0, None, "Missing parallel result")
+            item if item is not None else ("error", 0.0, None, "Missing parallel result", None)
             for item in outcomes
         ]
 
@@ -301,7 +356,7 @@ def run_single_case(
                 )
     else:
         outcome = _run_isolated(algo_name, case.n, timeout)
-    status, elapsed, factors, err = outcome
+    status, elapsed, factors, err, peak_rss_kb = outcome
     return CaseResult(
         algorithm=algo_name,
         category=category,
@@ -313,6 +368,7 @@ def run_single_case(
         elapsed_sec=elapsed,
         factors=factors,
         error=err,
+        peak_rss_kb=peak_rss_kb,
     )
 
 
@@ -413,6 +469,34 @@ def _format_extrapolated_log2(log2_sec: float) -> str:
     return f"~10^{log10_years:.1f} yr (🌌)"
 
 
+def _compare_results(current: list[CaseResult], previous: list[dict]) -> list[dict]:
+    def medians(entries: list[dict]) -> dict[tuple[str, str, int], float]:
+        buckets: dict[tuple[str, str, int], list[float]] = {}
+        for entry in entries:
+            if entry.get("status") != "ok":
+                continue
+            key = (str(entry.get("algorithm")), str(entry.get("profile")), int(entry.get("bits", 0)))
+            buckets.setdefault(key, []).append(float(entry.get("elapsed_sec", 0.0)))
+        return {key: _median(values) for key, values in buckets.items()}
+
+    current_map = medians([vars(result) for result in current])
+    previous_map = medians(previous)
+    rows: list[dict] = []
+    for key in sorted(set(current_map) | set(previous_map)):
+        cur = current_map.get(key)
+        prev = previous_map.get(key)
+        rows.append({
+            "algorithm": key[0],
+            "profile": key[1],
+            "bits": key[2],
+            "previous_sec": round(prev, 6) if prev is not None else None,
+            "current_sec": round(cur, 6) if cur is not None else None,
+            "delta_sec": round(cur - prev, 6) if cur is not None and prev is not None else None,
+            "factor": round(cur / prev, 6) if cur is not None and prev is not None and prev > 0 else None,
+        })
+    return rows
+
+
 def build_markdown_report(
     results: list[CaseResult],
     bit_sizes: list[int],
@@ -424,6 +508,7 @@ def build_markdown_report(
     jobs: int = 1,
     parallel: bool = False,
     leaderboard_sort: str = "wins",
+    comparison: list[dict] | None = None,
 ) -> str:
     """Build the Markdown summary with status counts, leaderboard, tables and curve."""
     status_counts = {status: 0 for status in ("ok", "timeout", "failed", "error")}
@@ -537,6 +622,48 @@ def build_markdown_report(
             )
         lines.append("")
 
+    timeout_counts = {
+        algo: sum(1 for r in results if r.algorithm == algo and r.status == "timeout")
+        for algo in algo_names
+    }
+    if any(timeout_counts.values()):
+        labels = ", ".join(f'"{algo}"' for algo in algo_names)
+        bars = ", ".join(str(timeout_counts[algo]) for algo in algo_names)
+        lines.extend([
+            "## ⏱️ Timeout Counts",
+            "",
+            "```mermaid",
+            "xychart-beta",
+            '    title "Timeout Counts per Algorithm"',
+            f"    x-axis [{labels}]",
+            '    y-axis "Timeouts"',
+            f"    bar [{bars}]",
+            "```",
+            "",
+        ])
+
+    if comparison is not None:
+        lines.extend(["## 🔀 Vergleich mit vorherigem Lauf", ""])
+        if not comparison:
+            lines.extend(["*Keine vergleichbaren Fälle.*", ""])
+        else:
+            lines.append("| Algorithm | Profile | Bits | Previous | Current | Delta | Factor |")
+            lines.append("|---|---|---|---|---|---|---|")
+            for row in comparison:
+                prev_s = row.get("previous_sec")
+                cur_s = row.get("current_sec")
+                prev_cell = _format_table_duration(float(prev_s)) if prev_s is not None else "—"
+                cur_cell = _format_table_duration(float(cur_s)) if cur_s is not None else "—"
+                delta = row.get("delta_sec")
+                factor = row.get("factor")
+                delta_cell = f"{delta:+.{TABLE_DECIMALS}f} s" if delta is not None else "—"
+                factor_cell = f"{factor:.{TABLE_DECIMALS}f}×" if factor is not None else "—"
+                lines.append(
+                    f"| `{row['algorithm']}` | `{row['profile']}` | {row['bits']}-bit "
+                    f"| {prev_cell} | {cur_cell} | {delta_cell} | {factor_cell} |"
+                )
+            lines.append("")
+
     for prof in profiles:
         lines.append(f"## 📊 Profile: `{prof}`")
         lines.append("")
@@ -586,22 +713,26 @@ def build_markdown_report(
         lines.append("")
 
     primary_prof = profiles[0]
-    best_per_bit: list[tuple[int, float]] = []
-    for bits in bit_sizes:
-        times = [avg_map[(primary_prof, a, bits)] for a in algo_names if (primary_prof, a, bits) in avg_map]
-        if times:
-            best_per_bit.append((bits, min(times)))
-
-    if len(best_per_bit) >= 2:
-        x_labels = ", ".join(f'"{b}b"' for b, _ in best_per_bit)
-        y_ms = ", ".join(f"{t * 1000.0:.2f}" for _, t in best_per_bit)
+    primary_points: list[tuple[int, float]] = []
+    for prof in profiles:
+        points: list[tuple[int, float]] = []
+        for bits in bit_sizes:
+            times = [avg_map[(prof, a, bits)] for a in algo_names if (prof, a, bits) in avg_map]
+            if times:
+                points.append((bits, min(times)))
+        if prof == primary_prof:
+            primary_points = points
+        if len(points) < 2:
+            continue
+        x_labels = ", ".join(f'"{b}b"' for b, _ in points)
+        y_ms = ", ".join(f"{t * 1000.0:.2f}" for _, t in points)
         lines.extend(
             [
-                f"## 📈 Fastest Runtime Curve (`{primary_prof}`)",
+                f"## 📈 Fastest Runtime Curve (`{prof}`)",
                 "",
                 "```mermaid",
                 "xychart-beta",
-                f'    title "Fastest Factorization Time (ms) — {primary_prof}"',
+                f'    title "Fastest Factorization Time (ms) — {prof}"',
                 f"    x-axis [{x_labels}]",
                 '    y-axis "Time (ms)"',
                 f"    line [{y_ms}]",
@@ -610,7 +741,7 @@ def build_markdown_report(
             ]
         )
 
-    if len(best_per_bit) < 2:
+    if len(primary_points) < 2:
         return "\n".join(lines).rstrip() + "\n"
 
     lines.append(f"## 🔮 Scaling & RSA-2048 Extrapolation (`{primary_prof}`)")
@@ -655,7 +786,7 @@ def build_csv(results: list[CaseResult]) -> str:
     buffer = io.StringIO()
     fields = [
         "algorithm", "category", "profile", "bits", "sample_index", "run_index",
-        "n", "status", "elapsed_sec", "factors", "error",
+        "n", "status", "elapsed_sec", "peak_rss_kb", "factors", "error",
     ]
     writer = csv.DictWriter(buffer, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
@@ -670,6 +801,7 @@ def build_csv(results: list[CaseResult]) -> str:
             "n": result.n,
             "status": result.status,
             "elapsed_sec": result.elapsed_sec,
+            "peak_rss_kb": result.peak_rss_kb if result.peak_rss_kb is not None else "",
             "factors": "*".join(result.factors) if result.factors else "",
             "error": result.error or "",
         })
@@ -737,6 +869,10 @@ def main() -> None:
         help="Leaderboard order: wins (default) or max_bits.",
     )
     parser.add_argument(
+        "--compare", default=None, metavar="PATH",
+        help="Compare results against an earlier latest.json and add a diff table.",
+    )
+    parser.add_argument(
         "--preset", choices=sorted(PRESETS), default=None,
         help="Named bit-size preset: quick, standard or extreme. Overrides --bits.",
     )
@@ -800,6 +936,14 @@ def main() -> None:
         parser.error("--repeat requires --demo-2048")
     if args.interactive and not args.demo_2048:
         parser.error("--interactive requires --demo-2048")
+    compare_payload: dict | None = None
+    if args.compare:
+        try:
+            compare_payload = json.loads(Path(args.compare).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            parser.error(f"--compare could not read JSON: {exc}")
+        if not isinstance(compare_payload, dict) or not isinstance(compare_payload.get("results"), list):
+            parser.error("--compare needs a latest.json with a results list")
     if args.demo_2048:
         args.bits, args.profile, args.algorithms = "2048", "close_primes", "fermat"
         args.preset = None
@@ -861,7 +1005,8 @@ def main() -> None:
             with _demo_timer(use_fixtures and args.timeout > 0) as timed:
                 results = _run_cases(args, bit_sizes, algo_names, profiles, cases, timed)
             md_report = _write_results(
-                args, bit_sizes, algo_names, profiles, results, use_fixtures, prep_seconds, write_report
+                args, bit_sizes, algo_names, profiles, results, use_fixtures, prep_seconds, write_report,
+                compare_payload,
             )
             if not wrote_step_summary:
                 step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -970,7 +1115,7 @@ def _run_cases_parallel(
 
     results: list[CaseResult] = []
     total_cases = len(entries)
-    for progress, ((prof, bits, name, run_index, case), (status, elapsed, factors, err)) in enumerate(
+    for progress, ((prof, bits, name, run_index, case), (status, elapsed, factors, err, peak_rss_kb)) in enumerate(
         zip(entries, outcomes), start=1
     ):
         res = CaseResult(
@@ -985,6 +1130,7 @@ def _run_cases_parallel(
             factors=factors,
             error=err,
             run_index=run_index,
+            peak_rss_kb=peak_rss_kb,
         )
         if not args.quiet and not args.interactive:
             print(
@@ -1000,8 +1146,10 @@ def _run_cases_parallel(
 def _write_results(
     args: argparse.Namespace, bit_sizes: list[int], algo_names: list[str], profiles: list[str],
     results: list[CaseResult], use_fixtures: bool, prep_seconds: float, write_report: Callable[[str, bytes], None],
+    compare_payload: dict | None = None,
 ) -> str:
     parallel = args.jobs > 1 and not args.demo_2048
+    comparison = _compare_results(results, compare_payload["results"]) if compare_payload is not None else None
     json_payload = {
         "schema_version": JSON_SCHEMA_VERSION,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -1031,10 +1179,13 @@ def _write_results(
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
+            **_cpu_info(),
         },
         "results": [vars(r) for r in results],
         "statistics": _runtime_statistics(results),
     }
+    if comparison is not None:
+        json_payload["comparison"] = comparison
     if args.interactive:
         encoded = _interactive_encoder()(json_payload)
     elif args.compact_json:
@@ -1056,6 +1207,7 @@ def _write_results(
         jobs=args.jobs,
         parallel=parallel,
         leaderboard_sort=args.leaderboard_sort,
+        comparison=comparison,
     )
     if args.demo_2048:
         source = "gespeicherte Testzahlen" if use_fixtures else "neu erzeugte Testzahlen"

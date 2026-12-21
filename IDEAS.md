@@ -18,12 +18,12 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 011 Siebintervall im Python-QS vergrößern und messen
 - [ ] 012 GF(2)-Schritt im Python-QS vektorisieren
 - [x] 013 Aufwärmlauf vor der Messung per --warmup anbieten
-- [ ] 014 CPU-Modell und Kernanzahl im Environment-Abschnitt genauer ausweisen
-- [ ] 015 Speicherbedarf pro Fall über das resource-Modul messen
+- [x] 014 CPU-Modell und Kernanzahl im Environment-Abschnitt genauer ausweisen
+- [x] 015 Speicherbedarf pro Fall über das resource-Modul messen
 - [x] 016 Median statt Mittelwert im Report anzeigen
 - [x] 017 p50/p95-Perzentile im Report ausweisen
 - [x] 018 Leaderboard alternativ nach maximalen Bits sortieren
-- [ ] 019 Mermaid-Diagramm für mehrere Profile gleichzeitig ausgeben
+- [x] 019 Mermaid-Diagramm für mehrere Profile gleichzeitig ausgeben
 - [x] 020 Timeout-Fälle in der Tabelle getrennt zählen
 
 ## B. Worker & Isolation (021–040)
@@ -86,14 +86,14 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 070 Option für kompaktes latest.json
 - [x] 071 Zusammenfassung der Status-Zählung im Report-Kopf
 - [ ] 072 Report-Sprache Deutsch/Englisch wählbar
-- [ ] 073 Mermaid-Diagramm für Timeout-Zählung
+- [x] 073 Mermaid-Diagramm für Timeout-Zählung
 - [x] 074 Test: Report enthält Legende und Version
 - [x] 075 Leere Zeilen am Reportende entfernen
 - [ ] 076 Profil-Spalte im Report klar benennen
 - [x] 077 Große n-Werte in Fehlerlisten kürzen (Anfang und Ende)
 - [ ] 078 Farbige Terminal-Ausgabe optional
 - [x] 079 GITHUB_STEP_SUMMARY nur einmal pro Lauf schreiben
-- [ ] 080 Vergleich zweier Läufe im Report (Diff)
+- [x] 080 Vergleich zweier Läufe im Report (Diff)
 
 ## E. Dataset & Testfall-Erzeugung (081–100)
 
