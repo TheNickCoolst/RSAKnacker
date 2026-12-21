@@ -94,6 +94,15 @@ def main() -> int:
     ]
     for seed, ok_count, timeout_count, failed_count, error_count in rows:
         lines.append(f"| {seed} | {ok_count} | {timeout_count} | {failed_count} | {error_count} |")
+    lines.extend(
+        [
+            "## Wiederkehrende Fehlschläge",
+            "",
+            "- `pollard_p1` und `idea_cpp_pm1`: schlagen fehl, wenn p-1 einen großen Primfaktor hat (nicht B-glatt).",
+            "- `idea_fermat_lehman`: schlägt fehl, wenn die Lehman-Multiplikatoren für das gegebene n nicht ausreichen.",
+            "",
+        ]
+    )
     lines.append("")
     with REPORT_PATH.open("a", encoding="utf-8") as handle:
         handle.write("\n".join(lines))
