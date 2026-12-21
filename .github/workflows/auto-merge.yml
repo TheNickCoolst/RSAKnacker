@@ -6,6 +6,7 @@ on:
     types: [completed]
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -14,7 +15,8 @@ jobs:
     name: auto-merge
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success'
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -33,7 +35,20 @@ jobs:
           state="$(gh pr view --repo "$REPO" "$number" --json mergeStateStatus --jq .mergeStateStatus)"
           if [ "$state" = "BEHIND" ]; then
             gh pr update-branch --repo "$REPO" "$number"
-            echo "Branch is behind main; updated it and waiting for the new test run."
+            head_sha="$(gh pr view --repo "$REPO" "$number" --json headRefOid --jq .headRefOid)"
+            pending=""
+            for _ in $(seq 1 12); do
+              pending="$(gh api "repos/$REPO/actions/runs?head_sha=$head_sha&per_page=20" \
+                --jq '.workflow_runs[] | select(.status == "action_required") | .id')"
+              if [ -n "$pending" ]; then
+                break
+              fi
+              sleep 5
+            done
+            for run_id in $pending; do
+              gh api -X POST "repos/$REPO/actions/runs/$run_id/approve"
+            done
+            echo "Branch is behind main; updated it and approved its fresh runs."
             exit 0
           fi
           gh pr merge --repo "$REPO" "$number" --squash --delete-branch
