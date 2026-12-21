@@ -33,8 +33,9 @@ if TYPE_CHECKING:
     import multiprocessing as mp
     from collections.abc import Callable, Sequence
 
-from algorithms import ALGORITHMS, get_algorithms
+from algorithms import ALGORITHMS, IMPORT_TIME_SEC, get_algorithms
 from algorithms.base import verify_factors
+from algorithms.cpp_factorizers import native_status, preload_native_library
 from benchmarks.dataset import BenchmarkCase, generate_suite
 
 
@@ -65,6 +66,15 @@ PRESETS: dict[str, tuple[int, ...]] = {
     "standard": (32, 40, 48, 56, 64, 72),
     "extreme": (48, 56, 64, 72, 80, 88, 96),
 }
+CLI_EXAMPLES = """\
+examples:
+  python3 -m benchmarks.runner --preset quick --timeout 12 --samples 3 --output-dir results
+  python3 -m benchmarks.runner --bits "32,40,48" --algorithms fermat,pollard_rho --jobs 2
+  python3 -m benchmarks.runner --bits-file bits.txt --warmup --csv --compact-json
+  python3 -m benchmarks.runner --bits 32 --algorithms fermat --no-isolation
+  python3 -m benchmarks.runner --compare results/latest.json
+  python3 -m benchmarks.runner --leaderboard-sort max_bits --memory-limit-mb 512
+"""
 
 
 @lru_cache(maxsize=16)
@@ -165,6 +175,7 @@ def _worker_loop(
     # Preload every algorithm before the ready handshake so the first case is cold-free.
     for algo in get_algorithms("all"):
         _ = algo.name
+    preload_native_library()
     results.put(("ready",))
     try:
         while True:
@@ -915,7 +926,11 @@ def _report_writer(directory: Path, interactive: bool):
 
 def main() -> None:
     global _WORKER_RESTARTS, _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC, _NO_ISOLATION
-    parser = argparse.ArgumentParser(description="Run RSA factorization benchmarks.")
+    parser = argparse.ArgumentParser(
+        description="Run RSA factorization benchmarks.",
+        epilog=CLI_EXAMPLES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--demo-2048", action="store_true",
         help="Use synthetic 2048-bit close-prime examples with Fermat. Overrides bits, profile and algorithms.",
@@ -1016,6 +1031,7 @@ def main() -> None:
     _WORKER_MEMORY_LIMIT_MB = args.memory_limit_mb
     _WORKER_CPU_LIMIT_SEC = args.cpu_limit_sec
     _NO_ISOLATION = args.no_isolation
+    preload_native_library()
     if args.repeat != 1 and not args.demo_2048:
         parser.error("--repeat requires --demo-2048")
     if args.interactive and not args.demo_2048:
@@ -1266,6 +1282,9 @@ def _write_results(
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
+            "algorithm_import_sec": round(IMPORT_TIME_SEC, 6),
+            "native_load_sec": native_status()["load_sec"],
+            "native_library": native_status(),
             **_cpu_info(),
         },
         "results": [vars(r) for r in results],

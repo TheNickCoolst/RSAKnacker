@@ -8,8 +8,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 001 Fälle parallel auf mehreren Kernen rechnen und im Report als „parallel“ kennzeichnen (verfälscht Einzelmessungen)
 - [ ] 002 Trial-Division mit Rad 9699690 testen und Startkosten gegen Rechengewinn abwägen
 - [ ] 003 Trial-Division in C++ als Idee ergänzen, nicht als Baseline
-- [ ] 004 Native C++-Bibliothek beim Start vorladen und Ladezeit getrennt ausweisen
-- [ ] 005 Importzeit aller Algorithmen messen und in latest.json schreiben
+- [x] 004 Native C++-Bibliothek beim Start vorladen und Ladezeit getrennt ausweisen
+- [x] 005 Importzeit aller Algorithmen messen und in latest.json schreiben
 - [ ] 006 Batch-Größe im Rho-Batch-GCD systematisch messen
 - [ ] 007 Fermat um Lehman-Multiplikatoren als neue Idee ergänzen
 - [ ] 008 Python-ECM um Stufe 2 erweitern
@@ -60,7 +60,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 047 Doppelte Bitgrößen deduplizieren und aufsteigend sortieren
 - [x] 048 Doppelte Algorithmusnamen in --algorithms ablehnen
 - [x] 049 Test: Komma- und Leerzeichen-Toleranz bei --bits und --algorithms
-- [ ] 050 Hilfe-Text um Beispiele erweitern
+- [x] 050 Hilfe-Text um Beispiele erweitern
 - [x] 051 --list-algorithms mit Name, Kategorie und Beschreibung ergänzen
 - [x] 052 Exit-Code 2 bei Eingabefehlern in der README dokumentieren
 - [x] 053 --dry-run: Suite erzeugen und anzeigen, ohne zu messen
@@ -131,8 +131,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 109 Speicherbedarf im Python-QS prüfen
 - [ ] 110 Fehlschläge von williams_p1 untersuchen
 - [ ] 111 Fehlschläge von pollard_p1 untersuchen
-- [ ] 112 Fehlermeldung der Native-Bibliothek bei fehlendem Compiler ergänzen
-- [ ] 113 Version/Fingerprint der Native-Bibliothek ins JSON
+- [x] 112 Fehlermeldung der Native-Bibliothek bei fehlendem Compiler ergänzen
+- [x] 113 Version/Fingerprint der Native-Bibliothek ins JSON
 - [x] 114 Test: jeder registrierte Algorithmus hat einen Schlüssel gleich seinem name
 - [x] 115 Test: jeder Algorithmus hat eine nichtleere Beschreibung
 - [x] 116 Test: Kategorie ist nur „baseline“ oder „idea“

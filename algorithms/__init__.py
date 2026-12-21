@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import time as _time
+
+_IMPORT_START = _time.perf_counter()
+
 from algorithms.base import Factorizer
 from algorithms.cpp_factorizers import (
     CppEcmIdea,
@@ -45,6 +49,8 @@ ALGORITHMS: dict[str, Factorizer] = {
     "idea_cpp_siqs": CppSiqsIdea(),
     "idea_cpp_uber_hybrid": CppUberHybridIdea(),
 }
+
+IMPORT_TIME_SEC = _time.perf_counter() - _IMPORT_START
 
 
 def get_algorithms(selection: str = "all") -> list[Factorizer]:
