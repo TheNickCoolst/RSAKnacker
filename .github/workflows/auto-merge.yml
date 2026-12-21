@@ -30,4 +30,10 @@ jobs:
             echo "No open pull request for $HEAD_BRANCH"
             exit 0
           fi
+          state="$(gh pr view --repo "$REPO" "$number" --json mergeStateStatus --jq .mergeStateStatus)"
+          if [ "$state" = "BEHIND" ]; then
+            gh pr update-branch --repo "$REPO" "$number"
+            echo "Branch is behind main; updated it and waiting for the new test run."
+            exit 0
+          fi
           gh pr merge --repo "$REPO" "$number" --squash --delete-branch
