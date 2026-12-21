@@ -75,7 +75,13 @@ RSA-2048-Schlüssel übertragen.
 
 ## 🛠️ Lokal ausführen
 
-Kurzer Benchmark-Lauf:
+Kurzer Benchmark-Lauf mit Preset:
+
+```bash
+python3 -m benchmarks.runner --preset quick --algorithms all --profile balanced --timeout 12 --samples 3 --output-dir results
+```
+
+Oder mit eigenen Bitgrößen:
 
 ```bash
 python3 -m benchmarks.runner --bits "32,40,48,56" --algorithms all --profile balanced --timeout 12 --samples 3 --output-dir results
@@ -102,6 +108,8 @@ python3 .github/scripts/slop_guard.py --base HEAD
 ### CLI-Regeln
 
 - `--bits` braucht ganze Zahlen ab 16. Doppelte Bitgrößen werden entfernt und aufsteigend sortiert.
+- `--preset quick|standard|extreme` wählt die Bitgrößen. Ein gesetztes `--preset` überschreibt `--bits`.
+- `--demo-2048` überschreibt `--preset`, `--bits`, Profil und Algorithmen.
 - `--timeout` muss größer als 0 sein.
 - `--samples` muss mindestens 1 sein.
 - Eingabefehler beenden den Runner mit Exit-Code 2.
