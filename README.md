@@ -385,6 +385,7 @@ rund 82 % weniger Wanduhrzeit bei gleichen Ergebnissen.
 - `pyproject.toml`: Regeln für `ruff` und `mypy`.
 - `scripts/install_hooks.sh`: installiert den lokalen Slop-Guard-Pre-Commit-Hook.
 - `.github/ISSUE_TEMPLATE/new-idea.md`: Vorlage für neue Ideen.
+- `.github/dependabot.yml`: monatliche, begrenzte Update-PRs für GitHub Actions und pip (Labels/Commit-Prefix).
 - `.github/pull_request_template.md`: PR-Vorlage mit Test- und Slop-Checkliste.
 - `CHANGELOG.md`: knappe Änderungsübersicht nach PRs.
 - `Dockerfile`: reproduzierbare Umgebung mit g++ und Python-Abhängigkeiten.

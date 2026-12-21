@@ -333,6 +333,7 @@ The preset run `quick` (`32,40,48,56` bit, `balanced`, timeout 12 s, 3 samples) 
 - `pyproject.toml`: rules for `ruff` and `mypy`.
 - `scripts/install_hooks.sh`: installs the local Slop Guard pre-commit hook.
 - `.github/ISSUE_TEMPLATE/new-idea.md`: template for new ideas.
+- `.github/dependabot.yml`: monthly, limited update PRs for GitHub Actions and pip (labels/commit prefix).
 - `.github/pull_request_template.md`: PR template with test and Slop checklist.
 - `CHANGELOG.md`: short change overview by PR.
 - `Dockerfile`: reproducible environment with g++ and Python dependencies.
