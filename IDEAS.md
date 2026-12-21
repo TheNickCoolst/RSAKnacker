@@ -230,5 +230,5 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 196 README ins Englische übersetzen
 - [x] 197 Issue-Vorlage für neue Ideen
 - [x] 198 Pull-Request-Vorlage mit Test-Checkliste
-- [ ] 199 Dependabot für Abhängigkeiten aktivieren
+- [x] 199 Dependabot für Abhängigkeiten aktivieren
 - [ ] 200 Abschlussbericht mit Vorher/Nachher-Messwerten

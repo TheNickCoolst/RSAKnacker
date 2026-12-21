@@ -4,6 +4,8 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- `.github/dependabot.yml` geprüft und abgerundet: monatliche Updates für GitHub Actions und pip, begrenzte offene PRs, Labels und Commit-Prefix; README-Dateiliste ergänzt (#199).
+
 - Reproduzierbares `Dockerfile` (Python 3.12 + g++ + native Build) und `.devcontainer/devcontainer.json` für Codespaces/VS Code ergänzt; Validierungstest in `tests/test_docker.py` (#179, #180).
 
 - Vollständige englische README (`README.en.md`) mit wechselseitigem Link in `README.md` angelegt; Dateiliste ergänzt (#160, #196).
