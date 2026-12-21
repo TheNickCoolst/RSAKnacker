@@ -134,17 +134,52 @@ def _next_task_id() -> int:
     return next(_TASK_IDS)
 
 
-def _worker_loop(tasks: mp.Queue, results: mp.Queue) -> None:
+class _WorkerStop(Exception):
+    pass
+
+
+def _worker_sigterm(signum, frame):  # noqa: ARG001
+    raise _WorkerStop
+
+
+def _apply_worker_limits(memory_limit_mb: int | None, cpu_limit_sec: int | None) -> None:
+    if resource is None:
+        return
+    if memory_limit_mb:
+        limit = memory_limit_mb * 1024 * 1024
+        with suppress(ValueError, OSError):
+            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    if cpu_limit_sec:
+        with suppress(ValueError, OSError):
+            resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit_sec, cpu_limit_sec))
+
+
+def _worker_loop(
+    tasks: mp.Queue, results: mp.Queue,
+    memory_limit_mb: int | None = None, cpu_limit_sec: int | None = None,
+) -> None:
     # One long-lived process handles all cases, so Python is not restarted per case.
-    while True:
-        task = tasks.get()
-        if task is None:
-            return
-        task_id, algo_name, n = task
-        try:
-            results.put((task_id, *_measure(algo_name, n)))
-        except Exception as exc:
-            results.put((task_id, "error", 0.0, None, f"{type(exc).__name__}: {exc}", None))
+    if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _worker_sigterm)
+    _apply_worker_limits(memory_limit_mb, cpu_limit_sec)
+    # Preload every algorithm before the ready handshake so the first case is cold-free.
+    for algo in get_algorithms("all"):
+        _ = algo.name
+    results.put(("ready",))
+    try:
+        while True:
+            task = tasks.get()
+            if task is None:
+                return
+            task_id, algo_name, n = task
+            try:
+                outcome = _measure(algo_name, n)
+            except Exception as exc:
+                results.put((task_id, "error", 0.0, None, f"{type(exc).__name__}: {exc}", None))
+                continue
+            results.put((task_id, *outcome))
+    except _WorkerStop:
+        return
 
 
 def _demo_expired(signum, frame):
@@ -192,6 +227,9 @@ def _get_mp_context() -> mp.context.BaseContext:
 
 
 _WORKER_START_SECONDS: list[float] = []
+_WORKER_MEMORY_LIMIT_MB: int | None = None
+_WORKER_CPU_LIMIT_SEC: int | None = None
+_NO_ISOLATION = False
 
 
 class _WorkerProcess:
@@ -201,9 +239,28 @@ class _WorkerProcess:
         ctx = _get_mp_context()
         self._tasks: mp.Queue = ctx.Queue()
         self._results: mp.Queue = ctx.Queue()
-        self._proc = ctx.Process(target=_worker_loop, args=(self._tasks, self._results), daemon=True)
+        self._proc = ctx.Process(
+            target=_worker_loop,
+            args=(
+                self._tasks, self._results,
+                _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC,
+            ),
+            daemon=True,
+        )
         started = time.perf_counter()
         self._proc.start()
+        self.ready = False
+        ready_deadline = time.monotonic() + 5.0
+        while time.monotonic() < ready_deadline:
+            try:
+                message = self._results.get(timeout=0.05)
+            except queue.Empty:
+                if not self._proc.is_alive():
+                    break
+                continue
+            if message == ("ready",):
+                self.ready = True
+                break
         self.startup_sec = time.perf_counter() - started
         _WORKER_START_SECONDS.append(self.startup_sec)
 
@@ -282,6 +339,11 @@ atexit.register(_shutdown_worker)
 
 def _run_isolated(algo_name: str, n: int, timeout: float) -> _Outcome:
     global _WORKER, _WORKER_RESTARTS
+    if _NO_ISOLATION:
+        try:
+            return _measure(algo_name, n)
+        except Exception as exc:
+            return "error", 0.0, None, f"{type(exc).__name__}: {exc}", None
     with _WORKER_LOCK:
         if _WORKER is None:
             _WORKER = _WorkerProcess()
@@ -344,7 +406,10 @@ class _WorkerPool:
 def run_single_case(
     algo_name: str, category: str, case: BenchmarkCase, timeout: float, *, demo_fixture: bool = False
 ) -> CaseResult:
-    if demo_fixture and algo_name == "fermat" and timeout > 0 and threading.current_thread() is threading.main_thread():
+    if (
+        demo_fixture and not _NO_ISOLATION and algo_name == "fermat"
+        and timeout > 0 and threading.current_thread() is threading.main_thread()
+    ):
         if hasattr(signal, "SIGALRM") and signal.getsignal(signal.SIGALRM) is _demo_expired:
             outcome = _run_demo_fixture(case.n, timeout)
         else:
@@ -849,7 +914,7 @@ def _report_writer(directory: Path, interactive: bool):
 
 
 def main() -> None:
-    global _WORKER_RESTARTS
+    global _WORKER_RESTARTS, _WORKER_MEMORY_LIMIT_MB, _WORKER_CPU_LIMIT_SEC, _NO_ISOLATION
     parser = argparse.ArgumentParser(description="Run RSA factorization benchmarks.")
     parser.add_argument(
         "--demo-2048", action="store_true",
@@ -871,6 +936,18 @@ def main() -> None:
     parser.add_argument(
         "--compare", default=None, metavar="PATH",
         help="Compare results against an earlier latest.json and add a diff table.",
+    )
+    parser.add_argument(
+        "--memory-limit-mb", type=int, default=None,
+        help="Set a memory limit (RLIMIT_AS) in the worker process (POSIX only).",
+    )
+    parser.add_argument(
+        "--cpu-limit-sec", type=int, default=None,
+        help="Set a CPU time limit (RLIMIT_CPU) in the worker process (POSIX only).",
+    )
+    parser.add_argument(
+        "--no-isolation", action="store_true",
+        help="Run cases in the main process without worker isolation or timeout (debugging).",
     )
     parser.add_argument(
         "--preset", choices=sorted(PRESETS), default=None,
@@ -932,6 +1009,13 @@ def main() -> None:
         parser.error("--repeat must be positive")
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.memory_limit_mb is not None and args.memory_limit_mb <= 0:
+        parser.error("--memory-limit-mb must be positive")
+    if args.cpu_limit_sec is not None and args.cpu_limit_sec <= 0:
+        parser.error("--cpu-limit-sec must be positive")
+    _WORKER_MEMORY_LIMIT_MB = args.memory_limit_mb
+    _WORKER_CPU_LIMIT_SEC = args.cpu_limit_sec
+    _NO_ISOLATION = args.no_isolation
     if args.repeat != 1 and not args.demo_2048:
         parser.error("--repeat requires --demo-2048")
     if args.interactive and not args.demo_2048:
@@ -1040,7 +1124,7 @@ def _run_cases(
     cases: Sequence[BenchmarkCase], timed: bool,
 ) -> list[CaseResult]:
     _run_warmup(args, algo_names, cases, timed)
-    if args.jobs > 1 and not args.demo_2048:
+    if args.jobs > 1 and not args.demo_2048 and not args.no_isolation:
         return _run_cases_parallel(args, bit_sizes, algo_names, profiles, cases)
     results: list[CaseResult] = []
     timed_out_bit: dict[tuple[str, str], int] = {}
@@ -1168,6 +1252,9 @@ def _write_results(
             "seed": args.seed,
             "warmup": args.warmup,
             "leaderboard_sort": args.leaderboard_sort,
+            "memory_limit_mb": args.memory_limit_mb,
+            "cpu_limit_sec": args.cpu_limit_sec,
+            "no_isolation": args.no_isolation,
         },
         "environment": {
             "runner_version": RUNNER_VERSION,

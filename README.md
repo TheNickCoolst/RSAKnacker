@@ -126,6 +126,9 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--leaderboard-sort wins|max_bits` wählt die Leaderboard-Reihenfolge (Standard: `wins`).
 - Ohne `--quiet` zeigt der Runner je Fall eine kompakte Zeile mit `Fall x von y`.
 - `--compare PFAD` vergleicht den Lauf mit einer früheren `latest.json` und ergänzt Report und JSON um eine Diff-Tabelle.
+- `--memory-limit-mb N` setzt im Worker ein Speicherlimit (`RLIMIT_AS`, nur POSIX).
+- `--cpu-limit-sec N` setzt im Worker ein CPU-Zeitlimit (`RLIMIT_CPU`, nur POSIX).
+- `--no-isolation` rechnet direkt im Hauptprozess ohne Worker und ohne Timeout (nur zum Debuggen); `--jobs` wird dann ignoriert.
 
 ### Report-Symbole
 

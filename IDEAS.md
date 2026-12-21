@@ -35,11 +35,11 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 025 Task-ID im Worker-Protokoll nutzen, um späte Antworten zu erkennen
 - [x] 026 Alte Restantworten in der Ergebnis-Queue nach Neustart verwerfen
 - [x] 027 Startzeit des Workers messen und ausweisen
-- [ ] 028 Worker vor dem ersten Fall aufwärmen (Algorithmen laden)
-- [ ] 029 SIGTERM im Worker sauber behandeln
-- [ ] 030 Speicher- und CPU-Limits im Worker setzen
-- [ ] 031 Test: POSIX nutzt den fork-Kontext, Windows den spawn-Kontext
-- [ ] 032 Schalter --no-isolation für Debugging ergänzen
+- [x] 028 Worker vor dem ersten Fall aufwärmen (Algorithmen laden)
+- [x] 029 SIGTERM im Worker sauber behandeln
+- [x] 030 Speicher- und CPU-Limits im Worker setzen
+- [x] 031 Test: POSIX nutzt den fork-Kontext, Windows den spawn-Kontext
+- [x] 032 Schalter --no-isolation für Debugging ergänzen
 - [ ] 033 Traceback bei Worker-Fehlern optional im JSON speichern
 - [x] 034 Test: Nach Worker-Neustart bleibt kein Kindprozess zurück
 - [ ] 035 Server-Modus mit einem Worker für mehrere CLI-Aufrufe

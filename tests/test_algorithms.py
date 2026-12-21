@@ -357,6 +357,93 @@ def test_cli_compare_invalid_file_exits_with_code_2(
     assert excinfo.value.code == 2
 
 
+def test_worker_ready_handshake_and_startup_time() -> None:
+    worker = runner_mod._WorkerProcess()
+    try:
+        assert worker.ready is True
+        assert worker.startup_sec > 0
+        assert runner_mod._WORKER_START_SECONDS[-1] == worker.startup_sec
+    finally:
+        worker.stop()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGTERM"), reason="POSIX SIGTERM required")
+def test_worker_handles_sigterm_cleanly() -> None:
+    worker = runner_mod._WorkerProcess()
+    try:
+        assert worker.ready
+        worker._proc.terminate()
+        worker._proc.join(3)
+        assert not worker.is_alive()
+        assert worker._proc.exitcode == 0
+    finally:
+        worker._close_queues()
+
+
+@pytest.mark.skipif(runner_mod.resource is None, reason="resource module required")
+def test_apply_worker_limits_sets_resource_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = []
+    monkeypatch.setattr(
+        runner_mod.resource, "setrlimit", lambda kind, values: calls.append((kind, values))
+    )
+    runner_mod._apply_worker_limits(128, 3)
+    assert (runner_mod.resource.RLIMIT_AS, (128 * 1024 * 1024, 128 * 1024 * 1024)) in calls
+    assert (runner_mod.resource.RLIMIT_CPU, (3, 3)) in calls
+
+
+def test_mp_context_uses_spawn_without_fork(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mp, "get_all_start_methods", lambda: ["spawn"])
+    assert runner_mod._get_mp_context().get_start_method() == "spawn"
+
+
+@pytest.mark.skipif("fork" not in mp.get_all_start_methods(), reason="fork context unavailable")
+def test_mp_context_prefers_fork_when_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mp, "get_all_start_methods", lambda: ["spawn", "fork"])
+    assert runner_mod._get_mp_context().get_start_method() == "fork"
+
+
+def test_cli_no_isolation_skips_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--no-isolation", "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["no_isolation"] is True
+    assert data["results"][0]["status"] == "ok"
+    assert runner_mod._WORKER is None
+    assert data["environment"]["worker_start_sec"] is None
+
+
+def test_cli_worker_limit_flags_and_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--bits", "32", "--algorithms", "fermat", "--samples", "1",
+        "--timeout", "5", "--memory-limit-mb", "512", "--cpu-limit-sec", "10",
+        "--quiet", "--output-dir", str(tmp_path),
+    ])
+    main()
+    data = json.loads((tmp_path / "latest.json").read_text())
+    assert data["config"]["memory_limit_mb"] == 512
+    assert data["config"]["cpu_limit_sec"] == 10
+    assert data["results"][0]["status"] == "ok"
+    for flag in ("--memory-limit-mb", "--cpu-limit-sec"):
+        monkeypatch.setattr(sys, "argv", ["runner", "--bits", "32", flag, "0"])
+        with pytest.raises(SystemExit) as excinfo:
+            main()
+        assert excinfo.value.code == 2
+        assert flag in capsys.readouterr().err
+    runner_mod._WORKER_MEMORY_LIMIT_MB = None
+    runner_mod._WORKER_CPU_LIMIT_SEC = None
+
+
 def test_worker_task_ids_are_unique() -> None:
     ids = [runner_mod._next_task_id() for _ in range(5)]
     assert len(set(ids)) == len(ids) and all(task_id > 0 for task_id in ids)
