@@ -125,6 +125,7 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--warmup` führt vor der Messung je Algorithmus einen Aufwärmfall aus, der nicht in die Ergebnisse zählt.
 - `--leaderboard-sort wins|max_bits` wählt die Leaderboard-Reihenfolge (Standard: `wins`).
 - Ohne `--quiet` zeigt der Runner je Fall eine kompakte Zeile mit `Fall x von y`.
+- `--compare PFAD` vergleicht den Lauf mit einer früheren `latest.json` und ergänzt Report und JSON um eine Diff-Tabelle.
 
 ### Report-Symbole
 
