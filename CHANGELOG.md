@@ -4,6 +4,8 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- `tests/test_report.py` ergänzt: prüft `REPORT.md` auf konsistente Status-Zahlen, geordnete Perzentile, plausible Leaderboard-Werte und nicht-negative Kurvenwerte.
+
 - `scripts/generate_report.py` ergänzt: reproduzierbarer Benchmark-Lauf (fester Seed 42, 5 Samples/Bit, quick-Preset) erzeugt `REPORT.md` mit echten Messwerten und Umgebung; IDEAS #200 abgehakt.
 
 - `.github/dependabot.yml` geprüft und abgerundet: monatliche Updates für GitHub Actions und pip, begrenzte offene PRs, Labels und Commit-Prefix; README-Dateiliste ergänzt (#199).
