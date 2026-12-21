@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 from pathlib import Path
 import shutil
 import subprocess
+import time
 
 from algorithms.base import Factorizer
 from benchmarks.dataset import is_probable_prime
@@ -14,6 +16,10 @@ _SO_PATH = _REPO_ROOT / "native" / "libfast_factor.so"
 _BIN_PATH = _REPO_ROOT / "native" / "fast_factor"
 
 _LIB_CACHE: ctypes.CDLL | None = None
+NATIVE_VERSION = "1.0"
+_NATIVE_PRELOADED = False
+_NATIVE_LOAD_SEC: float | None = None
+_NATIVE_LOAD_ERROR: str | None = None
 
 _MODE_MAP = {
     "rho": 0,
@@ -36,11 +42,24 @@ def _load_shared_lib() -> ctypes.CDLL | None:
         return _LIB_CACHE
 
     if not _SO_PATH.exists():
-        if not _SRC_PATH.exists() or shutil.which("g++") is None:
+        if _BIN_PATH.exists():
             return None
-        subprocess.run(
+        if not _SRC_PATH.exists():
+            raise RuntimeError(
+                f"Native C++ library missing: {_SO_PATH} and source {_SRC_PATH} were not found. "
+                "Build native/libfast_factor.so with g++ or restore native/fast_factor.cpp."
+            )
+        compiler = shutil.which("g++")
+        if compiler is None:
+            raise RuntimeError(
+                "Native C++ library missing: native/libfast_factor.so was not found and no C++ "
+                "compiler (g++) is available. Install g++ or build the library manually: "
+                "g++ -O3 -march=native -flto -funroll-loops -pthread -std=c++20 -shared -fPIC "
+                "-DBUILD_SHARED_LIB native/fast_factor.cpp -o native/libfast_factor.so"
+            )
+        proc = subprocess.run(
             [
-                "g++",
+                compiler,
                 "-O3",
                 "-march=native",
                 "-flto",
@@ -54,14 +73,53 @@ def _load_shared_lib() -> ctypes.CDLL | None:
                 "-o",
                 str(_SO_PATH),
             ],
-            check=True,
+            check=False,
+            capture_output=True,
+            text=True,
         )
+        if proc.returncode != 0:
+            detail = proc.stderr.strip() or f"g++ exited with code {proc.returncode}"
+            raise RuntimeError(f"Native C++ library build failed: {detail}")
 
     lib = ctypes.CDLL(str(_SO_PATH))
     lib.factor_cstr.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
     lib.factor_cstr.restype = ctypes.c_int
     _LIB_CACHE = lib
     return lib
+
+
+def preload_native_library() -> float | None:
+    global _NATIVE_PRELOADED, _NATIVE_LOAD_SEC, _NATIVE_LOAD_ERROR
+    if _NATIVE_PRELOADED:
+        return _NATIVE_LOAD_SEC
+    started = time.perf_counter()
+    try:
+        _load_shared_lib()
+        _NATIVE_LOAD_ERROR = None
+    except Exception as exc:
+        _NATIVE_LOAD_ERROR = str(exc)
+    _NATIVE_LOAD_SEC = time.perf_counter() - started
+    _NATIVE_PRELOADED = True
+    return _NATIVE_LOAD_SEC
+
+
+def native_status() -> dict[str, object]:
+    fingerprint = None
+    target = _SO_PATH if _SO_PATH.exists() else _SRC_PATH
+    if target.exists():
+        try:
+            fingerprint = hashlib.sha256(target.read_bytes()).hexdigest()[:16]
+        except OSError:
+            fingerprint = None
+    mode = "shared" if _LIB_CACHE is not None else ("binary" if _BIN_PATH.exists() else "none")
+    return {
+        "version": NATIVE_VERSION,
+        "fingerprint": fingerprint,
+        "mode": mode,
+        "loaded": mode != "none",
+        "load_sec": round(_NATIVE_LOAD_SEC, 6) if _NATIVE_LOAD_SEC is not None else None,
+        "error": _NATIVE_LOAD_ERROR,
+    }
 
 
 def _run_native(mode_name: str, n: int) -> tuple[int, int] | None:

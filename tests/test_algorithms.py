@@ -284,6 +284,62 @@ def test_environment_cpu_and_memory_fields(tmp_path: Path, monkeypatch: pytest.M
     assert env["cpu_count_physical"] is None or env["cpu_count_physical"] >= 1
     assert isinstance(data["results"][0]["peak_rss_kb"], int)
     assert data["results"][0]["peak_rss_kb"] > 0
+    assert env["algorithm_import_sec"] > 0
+    assert env["native_load_sec"] >= 0
+    native = env["native_library"]
+    assert native["version"] and isinstance(native["fingerprint"], str)
+    assert len(native["fingerprint"]) == 16
+    assert native["mode"] in ("shared", "binary", "none")
+    assert isinstance(native["loaded"], bool)
+    assert native["load_sec"] == env["native_load_sec"]
+
+
+def test_preload_native_library_is_idempotent_and_timed() -> None:
+    import algorithms.cpp_factorizers as cpp
+
+    first = cpp.preload_native_library()
+    second = cpp.preload_native_library()
+    assert first is not None and first >= 0
+    assert second == first
+    assert cpp.native_status()["load_sec"] == round(first, 6)
+
+
+def test_native_missing_compiler_reports_clear_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import algorithms.cpp_factorizers as cpp
+
+    source = Path(__file__).parents[1] / "native" / "fast_factor.cpp"
+    monkeypatch.setattr(cpp, "_SO_PATH", tmp_path / "libfast_factor.so")
+    monkeypatch.setattr(cpp, "_BIN_PATH", tmp_path / "fast_factor")
+    monkeypatch.setattr(cpp, "_SRC_PATH", source)
+    monkeypatch.setattr(cpp, "_LIB_CACHE", None)
+    monkeypatch.setattr(cpp, "_NATIVE_PRELOADED", False)
+    monkeypatch.setattr(cpp, "_NATIVE_LOAD_SEC", None)
+    monkeypatch.setattr(cpp, "_NATIVE_LOAD_ERROR", None)
+    monkeypatch.setattr(cpp.shutil, "which", lambda name: None)
+    with pytest.raises(RuntimeError) as excinfo:
+        cpp._load_shared_lib()
+    message = str(excinfo.value)
+    assert "g++" in message and "compiler" in message.lower()
+    assert "libfast_factor.so" in message
+    load_sec = cpp.preload_native_library()
+    assert load_sec is not None and load_sec >= 0
+    status = cpp.native_status()
+    assert status["loaded"] is False and status["mode"] == "none"
+    assert "g++" in str(status["error"])
+
+
+def test_help_contains_cli_examples(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["runner", "--help"])
+    with pytest.raises(SystemExit) as excinfo:
+        main()
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    assert "examples:" in out
+    assert "--preset quick" in out and "--compare" in out and "--no-isolation" in out
 
 
 def test_mermaid_curves_for_multiple_profiles() -> None:

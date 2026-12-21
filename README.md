@@ -129,6 +129,8 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--memory-limit-mb N` setzt im Worker ein Speicherlimit (`RLIMIT_AS`, nur POSIX).
 - `--cpu-limit-sec N` setzt im Worker ein CPU-Zeitlimit (`RLIMIT_CPU`, nur POSIX).
 - `--no-isolation` rechnet direkt im Hauptprozess ohne Worker und ohne Timeout (nur zum Debuggen); `--jobs` wird dann ignoriert.
+- `--help` zeigt praktische Beispiele für typische Läufe.
+- Die Native-Bibliothek wird beim Start vorgeladen; `latest.json` weist Ladezeit (`native_load_sec`), Version/Fingerprint (`native_library`) und Algorithmus-Importzeit (`algorithm_import_sec`) getrennt aus.
 
 ### Report-Symbole
 
