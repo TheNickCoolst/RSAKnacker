@@ -10,6 +10,7 @@ from functools import lru_cache
 import itertools
 import json
 import math
+import re
 import os
 from pathlib import Path
 import platform
@@ -300,6 +301,48 @@ def run_single_case(
     )
 
 
+def _percentile(values: list[float], pct: float) -> float:
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    rank = (len(ordered) - 1) * pct / 100.0
+    lo = math.floor(rank)
+    hi = math.ceil(rank)
+    if lo == hi:
+        return ordered[lo]
+    return ordered[lo] + (ordered[hi] - ordered[lo]) * (rank - lo)
+
+
+def _median(values: list[float]) -> float:
+    return _percentile(values, 50.0)
+
+
+def _runtime_statistics(results: list[CaseResult]) -> dict[str, dict[str, float | int]]:
+    stats: dict[str, dict[str, float | int]] = {}
+    for algo in sorted({r.algorithm for r in results}):
+        times = [r.elapsed_sec for r in results if r.algorithm == algo and r.status == "ok"]
+        if not times:
+            continue
+        median = _percentile(times, 50.0)
+        stats[algo] = {
+            "ok_count": len(times),
+            "median_sec": round(median, 6),
+            "p50_sec": round(median, 6),
+            "p95_sec": round(_percentile(times, 95.0), 6),
+        }
+    return stats
+
+
+def _shorten_n(value: str, head: int = 8, tail: int = 8) -> str:
+    if len(value) <= head + tail:
+        return value
+    return f"{value[:head]}...{value[-tail:]}"
+
+
+def _shorten_error(message: str) -> str:
+    return re.sub(r"\d{17,}", lambda match: _shorten_n(match.group(0)), message)
+
+
 def _format_table_duration(seconds: float) -> str:
     return f"{seconds:.{TABLE_DECIMALS}f} s"
 
@@ -399,18 +442,19 @@ def build_markdown_report(
             for bits in bit_sizes:
                 subset = [r for r in results if r.profile == prof and r.bits == bits and r.algorithm == algo]
                 if subset and all(r.status == "ok" for r in subset):
-                    avg_map[(prof, algo, bits)] = sum(r.elapsed_sec for r in subset) / len(subset)
+                    avg_map[(prof, algo, bits)] = _median([r.elapsed_sec for r in subset])
 
     failed_cases = [r for r in results if r.status in ("failed", "error")]
     if failed_cases:
         lines.append("## ❌ Fehlgeschlagene Fälle")
         lines.append("")
-        lines.append("| Algorithm | Profile | Bits | Sample | Status | Error |")
-        lines.append("|---|---|---|---|---|---|")
+        lines.append("| Algorithm | Profile | Bits | Sample | N | Status | Error |")
+        lines.append("|---|---|---|---|---|---|---|")
         for r in failed_cases:
-            err = (r.error or "").replace("|", "\\|").replace("\n", " ")
+            err = _shorten_error(r.error or "").replace("|", "\\|").replace("\n", " ")
             lines.append(
-                f"| `{r.algorithm}` | `{r.profile}` | {r.bits}-bit | #{r.sample_index} | `{r.status}` | {err} |"
+                f"| `{r.algorithm}` | `{r.profile}` | {r.bits}-bit | #{r.sample_index} "
+                f"| `{_shorten_n(r.n)}` | `{r.status}` | {err} |"
             )
         lines.append("")
 
@@ -457,6 +501,23 @@ def build_markdown_report(
 
     lines.append("")
 
+    statistics = _runtime_statistics(results)
+    if statistics:
+        lines.append("## ⏱️ Runtime Percentiles (median / p50 / p95)")
+        lines.append("")
+        lines.append("| Algorithm | OK Runs | Median (p50) | p95 |")
+        lines.append("|---|---|---|---|")
+        ordered_algos = [a for a in algo_names if a in statistics]
+        ordered_algos += [a for a in statistics if a not in ordered_algos]
+        for algo in ordered_algos:
+            stat = statistics[algo]
+            lines.append(
+                f"| `{algo}` | {stat['ok_count']} "
+                f"| {_format_table_duration(float(stat['median_sec']))} "
+                f"| {_format_table_duration(float(stat['p95_sec']))} |"
+            )
+        lines.append("")
+
     for prof in profiles:
         lines.append(f"## 📊 Profile: `{prof}`")
         lines.append("")
@@ -474,20 +535,29 @@ def build_markdown_report(
                 subset = [r for r in results if r.profile == prof and r.bits == bits and r.algorithm == algo]
                 ok_runs = [r for r in subset if r.status == "ok"]
                 timeouts = [r for r in subset if r.status == "timeout"]
+                failed_runs = [r for r in subset if r.status in ("failed", "error")]
 
-                if ok_runs and len(ok_runs) == len(subset):
-                    avg_t = sum(r.elapsed_sec for r in ok_runs) / len(ok_runs)
-                    row_cells.append(f"✅ {_format_table_duration(avg_t)}")
-                    if avg_t < best_time:
-                        best_time = avg_t
-                        best_algo = f"`{algo}` ({_format_table_duration(avg_t)})"
+                if ok_runs and not timeouts and not failed_runs:
+                    median_t = _median([r.elapsed_sec for r in ok_runs])
+                    row_cells.append(f"✅ {_format_table_duration(median_t)}")
+                    if median_t < best_time:
+                        best_time = median_t
+                        best_algo = f"`{algo}` ({_format_table_duration(median_t)})"
                 elif ok_runs:
-                    avg_t = sum(r.elapsed_sec for r in ok_runs) / len(ok_runs)
+                    median_t = _median([r.elapsed_sec for r in ok_runs])
+                    counts = [f"{len(ok_runs)} ok"]
+                    if timeouts:
+                        counts.append(f"{len(timeouts)} timeout")
+                    if failed_runs:
+                        counts.append(f"{len(failed_runs)} failed/error")
                     row_cells.append(
-                        f"⚠️ {_format_table_duration(avg_t)} ({len(ok_runs)}/{len(subset)})"
+                        f"⚠️ {_format_table_duration(median_t)} ({', '.join(counts)})"
                     )
                 elif timeouts:
-                    row_cells.append(f"⏱️ >{timeout:.{TABLE_DECIMALS}f}s")
+                    extra = f", {len(failed_runs)} failed/error" if failed_runs else ""
+                    row_cells.append(
+                        f"⏱️ >{timeout:.{TABLE_DECIMALS}f}s ({len(timeouts)} timeout{extra})"
+                    )
                 else:
                     row_cells.append("❌ err")
 
@@ -855,6 +925,7 @@ def _write_results(
             "cpu_count": os.cpu_count(),
         },
         "results": [vars(r) for r in results],
+        "statistics": _runtime_statistics(results),
     }
     if args.interactive:
         encoded = _interactive_encoder()(json_payload)
