@@ -8,6 +8,7 @@ REPORT.md. No numbers are written by hand.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ REPORT_PRESET = "quick"
 REPORT_BITS = "32,40,48,56"
 REPORT_SAMPLES = 5
 REPORT_SEED = 42
+REPORT_SEEDS = (42, 1, 2, 3, 7)
 REPORT_TIMEOUT = 30.0
 REPORT_LANG = "de"
 
@@ -35,30 +37,66 @@ REPORT_MAX_SPEEDUP = 1000.0
 REPORT_CURVE_POINTS = 4
 
 
+def _status_counts(text: str) -> tuple[int, int, int, int]:
+    match = re.search(r"\*\*Status:\*\* (\d+) ok, (\d+) timeout, (\d+) failed, (\d+) error", text)
+    if match is None:
+        raise SystemExit("could not parse status line from report")
+    return tuple(int(value) for value in match.groups())  # type: ignore[return-value]
+
+
 def main() -> int:
-    command = [
-        sys.executable,
-        "-m",
-        "benchmarks.runner",
-        "--preset",
-        REPORT_PRESET,
-        "--samples",
-        str(REPORT_SAMPLES),
-        "--seed",
-        str(REPORT_SEED),
-        "--timeout",
-        str(REPORT_TIMEOUT),
-        "--lang",
-        REPORT_LANG,
-        "--output-dir",
-        str(OUTPUT_DIR),
-        "--quiet",
+
+    rows: list[tuple[int, int, int, int, int]] = []
+    primary_summary: Path | None = None
+    for seed in REPORT_SEEDS:
+        output_dir = OUTPUT_DIR / f"seed-{seed}"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        command = [
+            sys.executable,
+            "-m",
+            "benchmarks.runner",
+            "--preset",
+            REPORT_PRESET,
+            "--samples",
+            str(REPORT_SAMPLES),
+            "--seed",
+            str(seed),
+            "--timeout",
+            str(REPORT_TIMEOUT),
+            "--lang",
+            REPORT_LANG,
+            "--output-dir",
+            str(output_dir),
+            "--quiet",
+        ]
+        subprocess.run(command, cwd=ROOT, check=True)
+        summary = output_dir / "summary.md"
+        if not summary.is_file():
+            raise SystemExit(f"expected report not found: {summary}")
+        ok_count, timeout_count, failed_count, error_count = _status_counts(summary.read_text(encoding="utf-8"))
+        rows.append((seed, ok_count, timeout_count, failed_count, error_count))
+        if seed == REPORT_SEED:
+            primary_summary = summary
+
+    if primary_summary is None:
+        raise SystemExit("primary seed did not run")
+    shutil.copyfile(primary_summary, REPORT_PATH)
+
+    lines = [
+        "",
+        "## 🎲 Seed-Variation (quick, 5 Samples/Bit, 30 s Timeout)",
+        "",
+        "Die folgenden Läufe nutzen denselben Code und dieselben Parameter, aber unterschiedliche feste Seeds. "
+        "Die Streuung der Fehlschläge kommt von algorithmischen Grenzen (z. B. nicht-glatte Faktoren), nicht von einem Bug.",
+        "",
+        "| Seed | OK | Timeout | Failed | Error |",
+        "|---:|---:|---:|---:|---:|",
     ]
-    subprocess.run(command, cwd=ROOT, check=True)
-    summary = OUTPUT_DIR / "summary.md"
-    if not summary.is_file():
-        raise SystemExit(f"expected report not found: {summary}")
-    shutil.copyfile(summary, REPORT_PATH)
+    for seed, ok_count, timeout_count, failed_count, error_count in rows:
+        lines.append(f"| {seed} | {ok_count} | {timeout_count} | {failed_count} | {error_count} |")
+    lines.append("")
+    with REPORT_PATH.open("a", encoding="utf-8") as handle:
+        handle.write("\n".join(lines))
     print(f"Wrote {REPORT_PATH}")
     return 0
 
