@@ -197,7 +197,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 166 Workflow: Warnung bei Leistungs-Regression
 - [x] 167 Workflow: Ergebnis-Diff gegen main veröffentlichen
 - [x] 168 Workflow: Preset-Auswahl beim manuellen Start
-- [ ] 169 Workflow: Beispiel der Job-Summary dokumentieren
+- [x] 169 Workflow: Beispiel der Job-Summary dokumentieren
 - [x] 170 Workflow: Rechte auf contents: read begrenzen (prüfen)
 - [x] 171 Slop-Guard-Regeln dokumentieren
 - [x] 172 Slop-Guard um Regel für zu lange Funktionen erweitern
