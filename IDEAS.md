@@ -12,7 +12,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 005 Importzeit aller Algorithmen messen und in latest.json schreiben
 - [ ] 006 Batch-Größe im Rho-Batch-GCD systematisch messen
 - [ ] 007 Fermat um Lehman-Multiplikatoren als neue Idee ergänzen
-- [ ] 008 Python-ECM um Stufe 2 erweitern
+- [x] 008 Python-ECM um Stufe 2 erweitern
 - [x] 009 Pollard p-1 mit mehreren Basen laufen lassen
 - [x] 010 Williams p+1 mit mehreren Startwerten laufen lassen
 - [ ] 011 Siebintervall im Python-QS vergrößern und messen
@@ -110,7 +110,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 091 Seed-Format im Docstring von generate_suite dokumentieren
 - [x] 092 Test: Ergebnis von generate_suite ist ein RSACase mit p und q
 - [x] 093 Profil „unbalanced“ vorschlagen
-- [ ] 094 Import eigener Testzahlen aus CSV
+- [x] 094 Import eigener Testzahlen aus CSV
 - [ ] 095 Fortschritt beim Erzeugen vieler Fälle anzeigen
 - [ ] 096 Generierte Fälle zwischenspeichern
 - [ ] 097 Kleinere Primzahlsiebung vor Miller-Rabin testen
@@ -127,7 +127,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 105 Test: _build_wheel mit leerer Primliste
 - [x] 106 Test: fermat auf Quadratzahlen
 - [x] 107 Test: pollard_rho gibt None für Primzahlen zurück
-- [ ] 108 Iterations- und Zeitgrenzen in ecm dokumentieren
+- [x] 108 Iterations- und Zeitgrenzen in ecm dokumentieren
 - [ ] 109 Speicherbedarf im Python-QS prüfen
 - [ ] 110 Fehlschläge von williams_p1 untersuchen
 - [ ] 111 Fehlschläge von pollard_p1 untersuchen

@@ -11,7 +11,7 @@ Ein modulares **Python + C++20 (64/128/256-Bit CIOS Montgomery)** Benchmark- und
 | `pollard_rho` | 📏 Baseline | Python | Brent-Rho + Batch-GCD |
 | `pollard_p1` | 📏 Baseline | Python | Glattes `p - 1` |
 | `williams_p1` | 📏 Baseline | Python | Lucas-Folgen für glattes `p + 1` |
-| `ecm` | 📏 Baseline | Python | Lenstra Elliptic Curve Method |
+| `ecm` | 📏 Baseline | Python | Lenstra Elliptic Curve Method (Stages 1+2) |
 | `quadratic_sieve` | 📏 Baseline | Python | Subexponentielles Sieb (GF(2) Bitmasks) |
 | `cpp_pollard_rho` | 📏 Baseline | **C++20** | 64/128/256-Bit CIOS Montgomery Brent-Rho (`ctypes`) |
 | `idea_hybrid_v1` | 🧪 Idea | Python | Adaptives Portfolio (Wheel → Fermat → p-1 → 256-Batch Rho) |
@@ -131,6 +131,7 @@ python3 .github/scripts/slop_guard.py --base HEAD
 - `--no-isolation` rechnet direkt im Hauptprozess ohne Worker und ohne Timeout (nur zum Debuggen); `--jobs` wird dann ignoriert.
 - `--help` zeigt praktische Beispiele für typische Läufe.
 - `--profile unbalanced` erzeugt Testzahlen mit einem kleinen Faktor (etwa 1/3 der Bits) und einem großen Faktor.
+- `--input-csv PFAD` liest eigene Testzahlen aus einer CSV-Datei: erste Spalte oder eine Kopfzeile mit Spalte `n`. Jede Zeile braucht eine ganze Zahl `n >= 4`; leere Dateien, ungültige Werte und Duplikate brechen mit Exit-Code 2 ab. Das Profil heißt dann `csv`.
 - Die Native-Bibliothek wird beim Start vorgeladen; `latest.json` weist Ladezeit (`native_load_sec`), Version/Fingerprint (`native_library`) und Algorithmus-Importzeit (`algorithm_import_sec`) getrennt aus.
 
 ### Report-Symbole

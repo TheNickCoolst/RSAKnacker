@@ -1,9 +1,19 @@
+"""Python ECM baseline with Stage 1 and Stage 2.
+
+Iteration and time limits (deterministic, no wall-clock limit inside factor()):
+- Stage 1 bound B1: 500 (bits <= 40), 2,500 (bits <= 56), 10,000 (above).
+- Stage 2 bound B2: 10 * B1. Stage 2 tests primes B1 < q <= B2 on the
+  Stage 1 point using one Montgomery ladder per prime.
+- Maximum curves per factor() call: 64.
+- Standard benchmark timeouts are enforced externally by the runner's worker.
+"""
 from __future__ import annotations
 
 import math
 import random
 
 from algorithms.base import Factorizer
+from benchmarks.dataset import is_probable_prime
 
 
 def _small_primes(limit: int) -> list[int]:
@@ -49,9 +59,28 @@ def _montgomery_ladder(k: int, x1: int, z1: int, a24: int, n: int) -> tuple[int,
     return x0, z0
 
 
+def _ecm_stage2(
+    n: int, x: int, z: int, a24: int, stage2_primes: list[int]
+) -> int | None:
+    product = 1
+    for idx, prime in enumerate(stage2_primes):
+        _, zq = _montgomery_ladder(prime, x, z, a24, n)
+        if zq == 0:
+            continue
+        product = (product * zq) % n
+        if idx % 16 == 0:
+            g = math.gcd(product, n)
+            if 1 < g < n:
+                return g
+            if g == n:
+                return None
+    g = math.gcd(product, n)
+    return g if 1 < g < n else None
+
+
 class ECMFactorizer(Factorizer):
     name = "ecm"
-    description = "Lenstra's Elliptic Curve Method (Montgomery x-only coordinates, Stage 1)."
+    description = "Lenstra's Elliptic Curve Method (Montgomery x-only coordinates, Stages 1+2)."
     category = "baseline"
 
     def factor(self, n: int) -> tuple[int, int] | None:
@@ -63,9 +92,12 @@ class ECMFactorizer(Factorizer):
         root = math.isqrt(n)
         if root * root == n:
             return root, root
+        if is_probable_prime(n):
+            return None
 
         bits = n.bit_length()
         b1 = 500 if bits <= 40 else (2_500 if bits <= 56 else 10_000)
+        b2 = b1 * 10
         primes = _small_primes(b1)
         prime_powers: list[int] = []
         for p in primes:
@@ -73,13 +105,14 @@ class ECMFactorizer(Factorizer):
             while pk * p <= b1:
                 pk *= p
             prime_powers.append(pk)
+        stage2_primes = [p for p in _small_primes(b2) if p > b1]
 
         rng = random.Random(1337)
         for _curve in range(64):
             x = rng.randrange(2, n - 1)
             z = 1
             a24 = rng.randrange(2, n - 1)
-
+            stage1_ok = True
             for idx, pk in enumerate(prime_powers):
                 x, z = _montgomery_ladder(pk, x, z, a24, n)
                 if idx % 16 == 0:
@@ -87,8 +120,15 @@ class ECMFactorizer(Factorizer):
                     if 1 < g < n:
                         return g, n // g
                     if g == n:
+                        stage1_ok = False
                         break
-            g = math.gcd(z, n)
-            if 1 < g < n:
+            if stage1_ok:
+                g = math.gcd(z, n)
+                if 1 < g < n:
+                    return g, n // g
+            else:
+                continue
+            g = _ecm_stage2(n, x, z, a24, stage2_primes)
+            if g is not None:
                 return g, n // g
         return None

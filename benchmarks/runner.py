@@ -545,6 +545,49 @@ def _format_extrapolated_log2(log2_sec: float) -> str:
     return f"~10^{log10_years:.1f} yr (🌌)"
 
 
+def load_cases_from_csv(path: Path) -> list[BenchmarkCase]:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        raise ValueError(f"could not read file: {exc}") from exc
+    rows = [
+        (idx, row) for idx, row in enumerate(csv.reader(io.StringIO(text)), start=1)
+        if any(cell.strip() for cell in row)
+    ]
+    if not rows:
+        raise ValueError("file is empty")
+    n_col = 0
+    header = False
+    _, first_row = rows[0]
+    try:
+        int(first_row[0].strip(), 10)
+    except (ValueError, IndexError):
+        header = True
+        lowered = [cell.strip().lower() for cell in first_row]
+        if "n" not in lowered:
+            raise ValueError("header must contain an 'n' column")
+        n_col = lowered.index("n")
+    data_rows = rows[1:] if header else rows
+    if not data_rows:
+        raise ValueError("no test numbers found")
+    cases: list[BenchmarkCase] = []
+    seen: dict[int, int] = {}
+    for row_idx, row in data_rows:
+        if n_col >= len(row):
+            raise ValueError(f"row {row_idx}: missing n value")
+        raw = row[n_col].strip()
+        if not raw.isdigit():
+            raise ValueError(f"row {row_idx}: n must be a positive decimal integer, got {raw!r}")
+        n = int(raw)
+        if n < 4:
+            raise ValueError(f"row {row_idx}: n must be >= 4, got {n}")
+        if n in seen:
+            raise ValueError(f"row {row_idx}: duplicate n (first at row {seen[n]})")
+        seen[n] = row_idx
+        cases.append(BenchmarkCase(n.bit_length(), "csv", len(cases) + 1, n))
+    return cases
+
+
 def _compare_results(current: list[CaseResult], previous: list[dict]) -> list[dict]:
     def medians(entries: list[dict]) -> dict[tuple[str, str, int], float]:
         buckets: dict[tuple[str, str, int], list[float]] = {}
@@ -941,6 +984,10 @@ def main() -> None:
         help="Read bit sizes from a file (comma, space or newline separated; # comments skipped).",
     )
     parser.add_argument(
+        "--input-csv", default=None, metavar="PATH",
+        help="Read test numbers from a CSV file (first column or an 'n' header column).",
+    )
+    parser.add_argument(
         "--warmup", action="store_true",
         help="Run one untimed warmup case per algorithm before the measured cases.",
     )
@@ -1044,6 +1091,8 @@ def main() -> None:
             parser.error(f"--compare could not read JSON: {exc}")
         if not isinstance(compare_payload, dict) or not isinstance(compare_payload.get("results"), list):
             parser.error("--compare needs a latest.json with a results list")
+    if args.input_csv and args.demo_2048:
+        parser.error("--input-csv cannot be combined with --demo-2048")
     if args.demo_2048:
         args.bits, args.profile, args.algorithms = "2048", "close_primes", "fermat"
         args.preset = None
@@ -1079,7 +1128,16 @@ def main() -> None:
     profiles = ["balanced", "close_primes", "smooth", "unbalanced"] if args.profile == "all" else [args.profile]
     prep_start = time.perf_counter()
     use_fixtures = args.demo_2048 and args.seed == 42 and 1 <= args.samples <= 3
-    if use_fixtures:
+    if args.input_csv:
+        try:
+            cases = load_cases_from_csv(Path(args.input_csv))
+        except ValueError as exc:
+            parser.error(f"--input-csv: {exc}")
+        bit_sizes = sorted({case.bits for case in cases})
+        profiles = ["csv"]
+        args.profile = "csv"
+        args.preset = None
+    elif use_fixtures:
         # The default suite's public inputs only. The worker must still find both factors.
         inputs = Path(__file__).with_name("demo_2048.txt").read_text(encoding="ascii").splitlines()
         cases = [BenchmarkCase(2048, "close_primes", i, int(n)) for i, n in enumerate(inputs[:args.samples], 1)]
@@ -1255,7 +1313,7 @@ def _write_results(
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "preparation_sec": prep_seconds,
         "config": {
-            "input_source": "fixtures" if use_fixtures else "generated",
+            "input_source": "fixtures" if use_fixtures else ("csv" if args.input_csv else "generated"),
             "bits": bit_sizes,
             "algorithms": algo_names,
             "preset": args.preset,
