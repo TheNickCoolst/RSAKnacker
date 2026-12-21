@@ -1452,3 +1452,61 @@ def test_worker_restart_leaves_no_child_process() -> None:
     finally:
         runner_mod._shutdown_worker()
     assert not any(proc.is_alive() for proc in mp.active_children())
+
+
+def test_quadratic_sieve_block_growth_and_stats() -> None:
+    import algorithms.quadratic_sieve as qs_mod
+
+    assert qs_mod._next_block_size(2048, False, 65536) == 4096
+    assert qs_mod._next_block_size(32768, False, 65536) == 65536
+    assert qs_mod._next_block_size(65536, False, 65536) == 65536
+    assert qs_mod._next_block_size(2048, True, 65536) == 2048
+    algorithm = ALGORITHMS["quadratic_sieve"]
+    rng = random.Random(11)
+    case = generate_semiprime(bits=32, rng=rng, profile="balanced")
+    res = algorithm.factor(case.n)
+    assert res is not None and verify_factors(case.n, res)
+    stats = algorithm.last_stats
+    assert stats["initial_sieve_interval"] >= qs_mod.QuadraticSieveFactorizer.INITIAL_BLOCK_SIZE
+    assert stats["largest_sieve_interval"] >= stats["initial_sieve_interval"]
+    assert stats["largest_sieve_interval"] <= qs_mod.QuadraticSieveFactorizer.MAX_BLOCK_SIZE
+    assert stats["intervals_sieved"] >= 1
+    assert stats["relations_found"] >= 1
+    assert stats["gf2_xor_ops"] >= 1
+    assert 0 < stats["estimated_peak_memory_bytes"] <= qs_mod.QuadraticSieveFactorizer.MEMORY_LIMIT_BYTES
+
+
+def test_quadratic_sieve_gf2_bitpacked_dependency() -> None:
+    from algorithms.quadratic_sieve import _gf2_insert
+
+    pivots: dict[int, tuple[int, int]] = {}
+    dep, xors = _gf2_insert(pivots, 0b11, 0b001)
+    assert dep is None and xors == 0
+    dep, _ = _gf2_insert(pivots, 0b101, 0b010)
+    assert dep is None
+    dep, xors = _gf2_insert(pivots, 0b110, 0b100)
+    assert dep == 0b111 and xors == 2
+    assert all(isinstance(pm, int) and isinstance(cm, int) for pm, cm in pivots.values())
+
+
+def test_quadratic_sieve_memory_and_relation_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import algorithms.quadratic_sieve as qs_mod
+    from algorithms.quadratic_sieve import QuadraticSieveFactorizer
+
+    rng = random.Random(109)
+    case = generate_semiprime(bits=40, rng=rng, profile="balanced")
+    limit = QuadraticSieveFactorizer.MEMORY_LIMIT_BYTES
+    real_estimate = qs_mod._estimate_memory_bytes
+    monkeypatch.setattr(qs_mod, "_estimate_memory_bytes", lambda *args: limit + 1)
+    memory_limited = QuadraticSieveFactorizer()
+    assert memory_limited.factor(case.n) is None
+    assert memory_limited.last_stats["estimated_peak_memory_bytes"] > limit
+    assert memory_limited.last_stats["intervals_sieved"] == 0
+
+    monkeypatch.setattr(qs_mod, "_estimate_memory_bytes", real_estimate)
+    monkeypatch.setattr(QuadraticSieveFactorizer, "MAX_RELATIONS", 0)
+    relation_limited = QuadraticSieveFactorizer()
+    assert relation_limited.factor(case.n) is None
+    assert relation_limited.last_stats["relations_found"] == 0

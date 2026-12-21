@@ -15,8 +15,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 008 Python-ECM um Stufe 2 erweitern
 - [x] 009 Pollard p-1 mit mehreren Basen laufen lassen
 - [x] 010 Williams p+1 mit mehreren Startwerten laufen lassen
-- [ ] 011 Siebintervall im Python-QS vergrößern und messen
-- [ ] 012 GF(2)-Schritt im Python-QS vektorisieren
+- [x] 011 Siebintervall im Python-QS vergrößern und messen
+- [x] 012 GF(2)-Schritt im Python-QS vektorisieren
 - [x] 013 Aufwärmlauf vor der Messung per --warmup anbieten
 - [x] 014 CPU-Modell und Kernanzahl im Environment-Abschnitt genauer ausweisen
 - [x] 015 Speicherbedarf pro Fall über das resource-Modul messen
@@ -128,7 +128,7 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 106 Test: fermat auf Quadratzahlen
 - [x] 107 Test: pollard_rho gibt None für Primzahlen zurück
 - [x] 108 Iterations- und Zeitgrenzen in ecm dokumentieren
-- [ ] 109 Speicherbedarf im Python-QS prüfen
+- [x] 109 Speicherbedarf im Python-QS prüfen
 - [ ] 110 Fehlschläge von williams_p1 untersuchen
 - [ ] 111 Fehlschläge von pollard_p1 untersuchen
 - [x] 112 Fehlermeldung der Native-Bibliothek bei fehlendem Compiler ergänzen

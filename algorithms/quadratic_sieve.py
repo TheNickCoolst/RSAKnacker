@@ -1,6 +1,27 @@
+"""Python Quadratic Sieve (QS) with measurable tuning limits.
+
+Sieve interval:
+- Starts at ``max(2048, min(65536, bound * 8))``.
+- Doubles after a block with no new relation, up to ``MAX_BLOCK_SIZE``.
+- Stops after ``MAX_BLOCKS`` intervals.
+
+GF(2) elimination:
+- Parity rows and relation combinations are bit-packed Python integers.
+- One integer XOR eliminates a full row; ``last_stats["gf2_xor_ops"]`` counts
+  the XOR operations.
+
+Memory:
+- Relations are capped at ``MAX_RELATIONS``.
+- ``_estimate_memory_bytes`` estimates the main Python structures after each
+  block; the factorizer returns ``None`` above ``MEMORY_LIMIT_BYTES`` (16 MiB).
+- ``last_stats`` exposes interval sizes, relation count, XOR count and the
+  estimated peak memory for measurement.
+"""
+
 from __future__ import annotations
 
 import math
+import sys
 
 from algorithms.base import Factorizer
 
@@ -14,6 +35,51 @@ def _sieve_primes(limit: int) -> list[int]:
         if sieve[p]:
             sieve[p * p : limit + 1 : p] = b"\x00" * ((limit - p * p) // p + 1)
     return [i for i, is_p in enumerate(sieve) if is_p]
+
+
+def _next_block_size(current: int, found_relation: bool, max_size: int) -> int:
+    """Grow the sieve interval when a block produced no new relation."""
+    if found_relation:
+        return current
+    return min(max_size, current * 2)
+
+
+def _gf2_insert(
+    pivots: dict[int, tuple[int, int]], parity_mask: int, combination_mask: int
+) -> tuple[int | None, int]:
+    """Insert one bit-packed GF(2) row and return (dependency mask, XOR count)."""
+    pm = parity_mask
+    cm = combination_mask
+    xors = 0
+    while pm:
+        msb = pm.bit_length() - 1
+        pivot = pivots.get(msb)
+        if pivot is None:
+            pivots[msb] = (pm, cm)
+            return None, xors
+        pm ^= pivot[0]
+        cm ^= pivot[1]
+        xors += 1
+    return cm, xors
+
+
+def _estimate_memory_bytes(
+    sieve: list[float],
+    factor_base: list[int],
+    roots: list[tuple[int, ...]],
+    log_primes: list[float],
+    pivots: dict[int, tuple[int, int]],
+    relations_x: list[int],
+    relations_exp: list[list[tuple[int, int]]],
+) -> int:
+    """Estimate the bytes held by the main Python-QS structures."""
+    total = sys.getsizeof(sieve)
+    for container in (factor_base, roots, log_primes, pivots, relations_x, relations_exp):
+        total += sys.getsizeof(container)
+    total += sum(sys.getsizeof(item) for item in roots)
+    total += sum(sys.getsizeof(item) for item in relations_exp)
+    total += sum(sys.getsizeof(item) for item in pivots.values())
+    return total
 
 
 def _tonelli_shanks(n: int, p: int) -> int | None:
@@ -57,10 +123,25 @@ def _tonelli_shanks(n: int, p: int) -> int | None:
 
 class QuadraticSieveFactorizer(Factorizer):
     name = "quadratic_sieve"
-    description = "Sub-exponential Quadratic Sieve with Tonelli-Shanks & GF(2) bitmask elimination."
+    description = "Sub-exponential Quadratic Sieve with Tonelli-Shanks & bit-packed GF(2) elimination."
     category = "baseline"
 
+    INITIAL_BLOCK_SIZE = 2048
+    MAX_BLOCK_SIZE = 65536
+    MAX_BLOCKS = 500
+    MAX_RELATIONS = 512
+    MEMORY_LIMIT_BYTES = 16 * 1024 * 1024
+
     def factor(self, n: int) -> tuple[int, int] | None:
+        stats: dict[str, int] = {
+            "initial_sieve_interval": 0,
+            "largest_sieve_interval": 0,
+            "intervals_sieved": 0,
+            "relations_found": 0,
+            "gf2_xor_ops": 0,
+            "estimated_peak_memory_bytes": 0,
+        }
+        self.last_stats = stats
         if n <= 3:
             return None
         if n % 2 == 0:
@@ -99,24 +180,36 @@ class QuadraticSieveFactorizer(Factorizer):
         if fb_len == 0:
             return None
 
-        # Incremental GF(2) elimination state
         pivots: dict[int, tuple[int, int]] = {}
         relations_x: list[int] = []
         relations_exp: list[list[tuple[int, int]]] = []
 
-        block_size = max(2048, min(65536, bound * 8))
+        block_size = max(self.INITIAL_BLOCK_SIZE, min(self.MAX_BLOCK_SIZE, bound * 8))
+        max_start = block_size * self.MAX_BLOCKS
+        stats["initial_sieve_interval"] = block_size
+        stats["largest_sieve_interval"] = block_size
         tolerance = max(12.0, math.log2(bound) * 1.6)
         start = 1
 
-        while True:
-            sieve = [0.0] * block_size
+        peak = _estimate_memory_bytes(
+            [0.0] * block_size, factor_base, roots, log_primes, pivots, relations_x, relations_exp
+        )
+        stats["estimated_peak_memory_bytes"] = peak
+        if peak > self.MEMORY_LIMIT_BYTES:
+            return None
+
+        while stats["intervals_sieved"] < self.MAX_BLOCKS and start <= max_start:
+            stats["intervals_sieved"] += 1
+            used_size = block_size
+            found_relation = False
+            sieve = [0.0] * used_size
             for p, p_roots, lp in zip(factor_base, roots, log_primes):
                 for r in p_roots:
                     offset = (r - (root + start)) % p
-                    for idx in range(offset, block_size, p):
+                    for idx in range(offset, used_size, p):
                         sieve[idx] += lp
 
-            mid_val = (root + start + block_size // 2) ** 2 - n
+            mid_val = (root + start + used_size // 2) ** 2 - n
             threshold = math.log2(max(mid_val, 2)) - tolerance
 
             for idx, score in enumerate(sieve):
@@ -146,33 +239,36 @@ class QuadraticSieveFactorizer(Factorizer):
 
                 if rem != 1:
                     continue
+                if len(relations_x) >= self.MAX_RELATIONS:
+                    return None
 
                 rel_idx = len(relations_x)
                 relations_x.append(x_val % n)
                 relations_exp.append(exps)
+                found_relation = True
+                stats["relations_found"] = len(relations_x)
 
-                pm = parity_mask
-                cm = 1 << rel_idx
-
-                while pm:
-                    msb = pm.bit_length() - 1
-                    if msb in pivots:
-                        p_pm, p_cm = pivots[msb]
-                        pm ^= p_pm
-                        cm ^= p_cm
-                    else:
-                        pivots[msb] = (pm, cm)
-                        break
-
-                if pm == 0:
-                    # Found linear dependency -> try extracting factor
-                    factor = self._extract_factor(n, factor_base, relations_x, relations_exp, cm)
+                dep_mask, xors = _gf2_insert(pivots, parity_mask, 1 << rel_idx)
+                stats["gf2_xor_ops"] += xors
+                if dep_mask is not None:
+                    factor = self._extract_factor(
+                        n, factor_base, relations_x, relations_exp, dep_mask
+                    )
                     if factor is not None:
                         return factor
 
-            start += block_size
-            if start > block_size * 500:
+            start += used_size
+            block_size = _next_block_size(used_size, found_relation, self.MAX_BLOCK_SIZE)
+            stats["largest_sieve_interval"] = max(stats["largest_sieve_interval"], block_size)
+            peak = _estimate_memory_bytes(
+                sieve, factor_base, roots, log_primes, pivots, relations_x, relations_exp
+            )
+            stats["estimated_peak_memory_bytes"] = max(
+                stats["estimated_peak_memory_bytes"], peak
+            )
+            if peak > self.MEMORY_LIMIT_BYTES:
                 return None
+        return None
 
     @staticmethod
     def _extract_factor(
