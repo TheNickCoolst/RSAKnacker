@@ -4,6 +4,8 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- README: echtes Beispiel der `benchmark diff`-Job-Summary mit stabilem Marker, Regressionstabelle und `::warning::`-Hinweisen dokumentiert (#169).
+
 - Langlebiger Worker-Server-Modus `--worker` (JSON-Zeilen auf `stdin`/`stdout`, ein persistenter Arbeitsprozess, Timeout-Neustart, Fehler pro Anfrage) mit Tests (#035).
 - Fehlermeldungen und Abbruchmeldung (`Aborted.`) einheitlich auf Englisch; neues Logging-Modul `benchmarks/log.py` mit `--quiet` und `--verbose` statt `print` im Runner (#191, #192).
 - Workflow `RSA Factorization Benchmark`: Native-Bibliothek als Artefakt, PR-Benchmark-Diff gegen `main` mit Kommentar, Regressionswarnung und Job-Summary; Kommentar wird auf fremden Forks übersprungen (#164–#167).

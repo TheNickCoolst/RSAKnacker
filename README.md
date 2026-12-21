@@ -40,6 +40,31 @@ Der Workflow speichert die gebaute Native-Bibliothek (`native/libfast_factor.so`
 
 Bei Pull Requests läuft zusätzlich der Job `benchmark diff`. Er misst das schnelle Preset auf `main` (Baseline) und auf dem PR, vergleicht beide Läufe mit `benchmarks.benchmark_diff` und veröffentlicht die Diff-Tabelle in der Job-Summary. Auf PRs aus demselben Repository schreibt er das Ergebnis als Kommentar in den PR; auf fremden Forks überspringt er den Kommentar, weil der Tokens dort keine Schreibrechte hat. Eine Warnung (`::warning::`) erscheint, wenn ein Fall mindestens 2× langsamer ist als die Baseline (ab 0,005 s Baseline-Median) oder sich sein Status verschlechtert. Die Warnung blockiert den Merge nicht; die PR-Rechte bleiben auf `contents: read` plus `pull-requests: write` im Diff-Job begrenzt.
 
+### Beispiel der Job-Summary (`benchmark diff`)
+
+Der Job hängt den von `benchmarks.benchmark_diff` erzeugten Markdown-Block an `GITHUB_STEP_SUMMARY` an und nutzt ihn als PR-Kommentar. Der stabile Marker ist `<!-- rsa-benchmark-diff -->`. Echtes Beispiel (synthetische Läufe, 32-Bit-Fälle):
+
+```markdown
+<!-- rsa-benchmark-diff -->
+## Benchmark diff: `main` -> `PR`
+
+- Rows: 3 | comparable: 2 | faster: 0 | slower: 2 | equal: 0 | status changes: 1
+- Regression rule: warning when a case is at least 2x slower than the baseline (baseline median >= 0.005s) or its status gets worse
+
+### ⚠️ Regression warnings (2)
+
+- `fermat` (balanced, 32-bit): 0.0200s -> 0.0600s (3.00x slower)
+- `pollard_rho` (balanced, 32-bit): status became worse
+
+| Algorithm | Profile | Bits | Baseline (s) | Current (s) | Speedup | Delta (s) | Status baseline -> current |
+|---|---|---|---|---|---|---|---|
+| `fermat` | `balanced` | 32 | 0.0200 | 0.0600 | 0.33× | +0.0400 | ok×1 -> ok×1 |
+| `pollard_rho` | `balanced` | 32 | 0.0100 | — | — | — | ok×1 -> timeout×1 * |
+| `trial_division` | `balanced` | 32 | 0.0010 | 2.0000 | 0.00× | +1.9990 | ok×1 -> ok×1 |
+```
+
+Zusätzlich schreibt der Job `::warning::`-Zeilen für jede Regression und setzt im GitHub-Environment `regressions` und `regression_warning`. Die Warnungen blockieren den Merge nicht.
+
 ### 2048-Bit-Labortest lokal ausführen
 
 ```bash
