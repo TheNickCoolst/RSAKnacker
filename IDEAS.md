@@ -189,14 +189,14 @@ Die Nummern sind fest und werden nicht verschoben.
 
 ## I. CI/CD & Werkzeuge (161–180)
 
-- [ ] 161 Workflow: Test-Job auch bei push auf main ausführen
-- [ ] 162 Workflow: Python-Versionsmatrix im Test-Job
-- [ ] 163 Workflow: pip-Cache nutzen
+- [x] 161 Workflow: Test-Job auch bei push auf main ausführen
+- [x] 162 Workflow: Python-Versionsmatrix im Test-Job
+- [x] 163 Workflow: pip-Cache nutzen
 - [ ] 164 Workflow: Native-Bibliothek als Artefakt speichern
 - [ ] 165 Workflow: Benchmark-Ergebnis als PR-Kommentar schreiben
 - [ ] 166 Workflow: Warnung bei Leistungs-Regression
 - [ ] 167 Workflow: Ergebnis-Diff gegen main veröffentlichen
-- [ ] 168 Workflow: Preset-Auswahl beim manuellen Start
+- [x] 168 Workflow: Preset-Auswahl beim manuellen Start
 - [ ] 169 Workflow: Beispiel der Job-Summary dokumentieren
 - [x] 170 Workflow: Rechte auf contents: read begrenzen (prüfen)
 - [x] 171 Slop-Guard-Regeln dokumentieren
@@ -225,10 +225,10 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 191 Fehlermeldungen einheitlich auf Englisch
 - [ ] 192 Logging-Modul statt print im Runner
 - [x] 193 API-Docstrings für öffentliche Funktionen
-- [ ] 194 Beispiele im Ideen-Template ergänzen
-- [ ] 195 Architekturdiagramm erstellen
+- [x] 194 Beispiele im Ideen-Template ergänzen
+- [x] 195 Architekturdiagramm erstellen
 - [ ] 196 README ins Englische übersetzen
-- [ ] 197 Issue-Vorlage für neue Ideen
-- [ ] 198 Pull-Request-Vorlage mit Test-Checkliste
+- [x] 197 Issue-Vorlage für neue Ideen
+- [x] 198 Pull-Request-Vorlage mit Test-Checkliste
 - [ ] 199 Dependabot für Abhängigkeiten aktivieren
 - [ ] 200 Abschlussbericht mit Vorher/Nachher-Messwerten

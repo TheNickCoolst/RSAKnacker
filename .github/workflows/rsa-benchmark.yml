@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       preset:
-        description: "Benchmark-Preset (quick | standard | extreme)"
+        description: "Benchmark-Preset (quick | standard | extreme | demo-2048)"
         required: false
         default: "standard"
         type: choice
@@ -18,6 +18,7 @@ on:
           - quick
           - standard
           - extreme
+          - demo-2048
       bits:
         description: "Eigene Bitlängen (optional, z. B. 32,40,48,56,64,72,80)"
         required: false
@@ -37,6 +38,7 @@ on:
           - balanced
           - close_primes
           - smooth
+          - unbalanced
           - all
       timeout:
         description: "Timeout pro Testfall in Sekunden"
@@ -57,28 +59,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: tests
-    if: github.event_name == 'pull_request'
+  test-matrix:
+    name: tests (${{ matrix.python-version }})
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
 
     steps:
-      - name: Checkout PR head (read-only, full history for diff)
+      - name: Checkout repository (read-only, full history for diff)
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.ref || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Python
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
-          cache: pip
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
       - name: Scan pull request changes
+        if: github.event_name == 'pull_request'
         run: python3 .github/scripts/slop_guard.py --base "${{ github.event.pull_request.base.sha }}"
+
+      - name: Scan all tracked files
+        if: github.event_name != 'pull_request'
+        run: python3 .github/scripts/slop_guard.py --all
 
       - name: Compile native C++20 LTO engine (SIQS + 4-Way ILP Rho + MPQS + ECM + SQUFOF + Hart)
         run: |
@@ -122,6 +136,16 @@ jobs:
           print(f"benchmark check ok: {len(data['results'])} cases with preset quick and 2 workers")
           PY
 
+  test:
+    name: tests
+    needs: test-matrix
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all Python matrix jobs
+        run: test "${{ needs.test-matrix.result }}" = "success"
+
   dependency-review:
     name: dependency review
     if: github.event_name == 'pull_request'
@@ -155,7 +179,10 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
       - name: Compile native C++20 LTO engine (SIQS + 4-Way ILP Rho + MPQS + ECM + SQUFOF + Hart)
         run: |
@@ -182,10 +209,13 @@ jobs:
       - name: Run RSA factorization benchmark
         run: |
           BITS="${{ inputs.bits }}"
+          PRESET="${{ inputs.preset || 'standard' }}"
           if [ -n "$BITS" ]; then
             MODE_ARGS=(--bits "$BITS")
+          elif [ "$PRESET" = "demo-2048" ]; then
+            MODE_ARGS=(--demo-2048 --repeat 10)
           else
-            MODE_ARGS=(--preset "${{ inputs.preset || 'standard' }}")
+            MODE_ARGS=(--preset "$PRESET")
           fi
 
           python3 -m benchmarks.runner \
