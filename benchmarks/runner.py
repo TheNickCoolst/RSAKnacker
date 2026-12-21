@@ -172,6 +172,9 @@ def _worker_loop(
     # One long-lived process handles all cases, so Python is not restarted per case.
     if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, _worker_sigterm)
+        if hasattr(signal, "SIGINT"):
+            # The parent handles Ctrl+C and stops the worker with the sentinel.
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
     _apply_worker_limits(memory_limit_mb, cpu_limit_sec)
     # Preload every algorithm before the ready handshake so the first case is cold-free.
     for algo in get_algorithms("all"):
@@ -1174,8 +1177,13 @@ def main() -> None:
     with _report_writer(Path(args.output_dir), args.interactive) as write_report:
         while True:
             start = time.perf_counter()
-            with _demo_timer(use_fixtures and args.timeout > 0) as timed:
-                results = _run_cases(args, bit_sizes, algo_names, profiles, cases, timed)
+            try:
+                with _demo_timer(use_fixtures and args.timeout > 0) as timed:
+                    results = _run_cases(args, bit_sizes, algo_names, profiles, cases, timed)
+            except KeyboardInterrupt:
+                _shutdown_worker()
+                print("\nAbgebrochen.", file=sys.stderr, flush=True)
+                return
             md_report = _write_results(
                 args, bit_sizes, algo_names, profiles, results, use_fixtures, prep_seconds, write_report,
                 compare_payload,
@@ -1194,6 +1202,7 @@ def main() -> None:
                 if input().strip():
                     return
             except (EOFError, KeyboardInterrupt):
+                _shutdown_worker()
                 return
 
 
