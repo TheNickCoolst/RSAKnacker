@@ -2,7 +2,7 @@ PYTHON ?= python3
 BENCH_ARGS ?= --preset quick --timeout 12 --samples 3 --output-dir results
 GUARD_ARGS ?= --base HEAD
 
-.PHONY: install install-dev test format lint typecheck bench guard hooks
+.PHONY: install install-dev test format lint typecheck bench guard hooks list
 
 install:
 	$(PYTHON) -m pip install -r requirements.txt
@@ -31,3 +31,6 @@ guard:
 
 hooks:
 	sh scripts/install_hooks.sh
+
+list:
+	$(PYTHON) -m benchmarks.runner --list-algorithms

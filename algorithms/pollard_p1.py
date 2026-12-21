@@ -31,8 +31,11 @@ def _small_primes(limit: int) -> list[int]:
     return [i for i, is_p in enumerate(sieve) if is_p]
 
 
-_BASES = (2, 3, 5, 7, 11)
-_BOUNDS = (2_000, 20_000, 100_000, 500_000)
+BASES = (2, 3, 5, 7, 11)
+BOUNDS = (2_000, 20_000, 100_000, 500_000)
+# Backwards-compatible private aliases.
+_BASES = BASES
+_BOUNDS = BOUNDS
 
 
 def _p1_stage(n: int, base: int, bound: int, primes: list[int]) -> int | None:

@@ -4,6 +4,12 @@ Knappe Übersicht der gemergten Änderungen. Die Einträge folgen `git log` und 
 
 ## Unreleased
 
+- Runde 2 (Ideen 201–300): neue CLI-Optionen `--list-profiles`, `--list-presets`, `--fail-fast`, `--json-only`, `--max-failed-rows`, `--leaderboard-top`; `--output-dir` expandiert `~` und lehnt Dateien ab; `--compare` liest Ordner; `RSAKNACKER_LANG` setzt die Standardsprache; Warnung bei `--jobs` mit `--no-isolation`; `--worker` lehnt `--dry-run` ab; `--max-failed-rows` und `--leaderboard-top` validieren gegen 0.
+- `latest.json` enthält `status_counts`; Report-Fußzeile mit `Erzeugt:`/`Generated:`; `build_markdown_report` akzeptiert `generated_at`, `max_failed_rows` und `leaderboard_limit`; Fehler-Tabelle wird mit Hinweiszeile gekürzt.
+- `benchmarks/dataset.py`: `PROFILES`-Dict mit Beschreibungen; `algorithms/ecm.py`: `STAGE2_FACTOR`; `pollard_p1`/`williams_p_plus_1`: öffentliche Konstanten `BASES`/`BOUNDS` und `SEED_VALUES`/`BOUNDS`.
+- Tests für neue Flags, Report-Optionen, Statistik, Worker-Validierung, Slop-Guard-Regeln und Doku; bestehende Repo-Prüfung überspringt jetzt `.venv`.
+- README und README.en um neue CLI-Optionen, Profilliste, Umgebungsvariablen (`NO_COLOR`, `RSAKNACKER_LANG`, `GITHUB_STEP_SUMMARY`) und Fehlerbehebung erweitert; Makefile-Ziel `list`.
+
 - `tests/test_generate_report_smoke.py` ergänzt: Smoke-Test für den REPORT-Generator (fester Seed, erwartete Abschnitte); quick-Preset läuft in ~7 s (< 60 s).
 
 - `benchmarks/reporting.py`: Hardware-Zeile fällt bei fehlender CPU-Info auf `unknown`/`platform.machine()` zurück; `tests/test_cpu_info.py` prüft den Fallback.

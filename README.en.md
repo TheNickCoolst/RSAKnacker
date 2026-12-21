@@ -342,4 +342,38 @@ The preset run `quick` (`32,40,48,56` bit, `balanced`, timeout 12 s, 3 samples) 
 - `REPORT.md`: generated benchmark report with measurements and environment.
 - `IDEAS.md`: list of improvement ideas.
 
+### New CLI Options (Round 2)
+
+- `--list-profiles` lists all profiles with a description and exits before measurement.
+- `--list-presets` lists all presets (`quick`, `standard`, `extreme`) with their bit sizes and exits before measurement.
+- `--fail-fast` stops the series after the first timeout (serial runs).
+- `--output-dir` accepts `~` and rejects a path that is not a directory: if the path points to a file, the runner exits with code 2.
+- `--compare` also accepts a directory; the runner reads `latest.json` in that directory.
+- `--json-only` writes only `latest.json` (and `results.csv` with `--csv`) but no Markdown report.
+- `--max-failed-rows N` limits the failed-case table rows (default: 20); a hint line sums up the rest.
+- `--leaderboard-top N` shows only the first N leaderboard rows. `--max-failed-rows` and `--leaderboard-top` must be at least 1.
+- `--jobs > 1` together with `--no-isolation` prints a warning and runs in the main process.
+- `--worker` cannot be combined with `--dry-run`, `--demo-2048`, `--repeat` or `--interactive`. An invalid request gets `ok: false`, the request `id` and an `error` text from the worker server.
+- `RSAKNACKER_LANG=de|en` sets the default report language when `--lang` is missing; other values fall back to `de`.
+- `latest.json` now contains `status_counts` with all four statuses. The report footer shows `Generated: ...` in UTC; the report parameter `generated_at` makes the report deterministic.
+
+| Profile | Description |
+|---|---|
+| `balanced` | Two primes of about the same size. |
+| `close_primes` | Two primes with a small gap (Fermat-friendly). |
+| `smooth` | `p - 1` is a product of small primes (p-1-friendly). |
+| `unbalanced` | One small prime (about 1/3 of the bits) and one large prime. |
+
+### Environment Variables
+
+- `NO_COLOR`: disables color output for `--color auto`.
+- `RSAKNACKER_LANG`: `de` or `en` as the default for `--lang`.
+- `GITHUB_STEP_SUMMARY`: file for the job summary; the runner appends the Markdown report once per run.
+
+### Troubleshooting Round 2
+
+- **`--output-dir` is a file**: `--output-dir` must be a directory ("not a file"). If the path points to a file, the runner exits with code 2. `~` in the path is expanded.
+- **`--compare` with a directory**: A directory is read as `latest.json` in that directory. If the file is missing, the runner exits with code 2.
+- **`--json-only` without a report**: With `--json-only` no `summary.md` is written. The runner writes only `latest.json` and, with `--csv`, also `results.csv`.
+
 Open improvements are listed in [IDEAS.md](IDEAS.md).

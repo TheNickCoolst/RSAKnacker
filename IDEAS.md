@@ -232,3 +232,121 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 198 Pull-Request-Vorlage mit Test-Checkliste
 - [x] 199 Dependabot für Abhängigkeiten aktivieren
 - [x] 200 Abschlussbericht mit Vorher/Nachher-Messwerten
+
+## K. CLI & Eingabe II (201–215)
+
+- [x] 201 `--list-profiles` listet alle Profile mit Beschreibung und beendet vor der Messung
+- [x] 202 `--list-presets` listet alle Presets mit Bitlängen und beendet vor der Messung
+- [x] 203 `--fail-fast` bricht die Serie nach dem ersten Timeout ab
+- [x] 204 `--output-dir` expandiert `~` im Pfad
+- [x] 205 `--output-dir` lehnt eine vorhandene Datei mit Exit-Code 2 ab
+- [x] 206 `RSAKNACKER_LANG=de|en` setzt die Standard-Report-Sprache
+- [x] 207 `--compare` akzeptiert einen Ordner mit `latest.json`
+- [x] 208 `--jobs > 1` mit `--no-isolation` gibt eine Warnung aus
+- [x] 209 `--max-failed-rows` muss mindestens 1 sein
+- [x] 210 `--leaderboard-top` muss mindestens 1 sein
+- [x] 211 Test: `--dry-run` schreibt keine Ergebnisdateien
+- [x] 212 Test: `--list-profiles` beendet vor der Messung
+- [x] 213 Test: `--list-presets` beendet vor der Messung
+- [x] 214 Test: `--fail-fast` bricht nach dem ersten Timeout ab
+- [x] 215 Test: `--worker` lehnt `--dry-run` ab
+
+## L. Report & Ausgabe II (216–230)
+
+- [x] 216 JSON: `status_counts` im Payload
+- [x] 217 Report-Fußzeile mit Erzeugungszeit in UTC
+- [x] 218 `generated_at`-Parameter für deterministische Reports
+- [x] 219 `--max-failed-rows N` begrenzt die Fehler-Tabelle mit Hinweiszeile
+- [x] 220 `--leaderboard-top N` begrenzt die Leaderboard-Zeilen
+- [x] 221 `--json-only` schreibt nur JSON (und CSV auf Wunsch)
+- [x] 222 Test: `build_csv` schreibt die Kopfzeile auch ohne Ergebnisse
+- [x] 223 Test: `_status_counts` füllt fehlende Status mit 0
+- [x] 224 Test: `_shorten_error` kürzt lange Zahlen
+- [x] 225 Test: Timeout-Zelle zeigt `>Xs` und Anzahl
+- [x] 226 Test: Leaderboard zeigt BASE- und IDEA-Badges
+- [x] 227 Test: Report endet mit genau einem Zeilenumbruch
+- [x] 228 Test: `generated_at` erscheint auch im Header
+- [x] 229 Test: englischer Report enthält `Generated:`
+- [x] 230 Test: `--json-only` mit `--csv` schreibt JSON und CSV, aber kein `summary.md`
+
+## M. Dataset & Algorithmen II (231–255)
+
+- [x] 231 `PROFILES`-Dict mit Beschreibungen in `dataset.py`
+- [x] 232 Fehlermeldung bei unbekanntem Profil nennt alle Profilnamen aus `PROFILES`
+- [x] 233 Test: Carmichael-Zahlen werden von `is_probable_prime` abgelehnt
+- [x] 234 Test: Mersenne-Primzahlen werden akzeptiert
+- [x] 235 Test: `_next_prime` liefert die nächste Primzahl
+- [x] 236 Test: Profil `all` liefert 4 × Bits × Samples Fälle
+- [x] 237 Test: Cache-Schlüssel ignoriert die Reihenfolge der Bits
+- [x] 238 Test: Cache-Schlüssel ändert sich mit Profil und Seed
+- [x] 239 Test: `load_cached_suite` lehnt einen falschen Schlüssel ab
+- [x] 240 `STAGE2_FACTOR = 10` in `ecm.py` exportiert
+- [x] 241 Test: `WHEEL_SIZE` ist das Produkt der Rad-Primzahlen
+- [x] 242 `BASES`/`BOUNDS` in `pollard_p1.py` öffentlich exportiert (alte Aliasse bleiben)
+- [x] 243 `SEED_VALUES`/`BOUNDS` in `williams_p_plus_1.py` öffentlich exportiert (alte Aliasse bleiben)
+- [x] 244 Test: Lehman faktorisiert Quadratzahlen
+- [x] 245 Test: Trial-Division liefert Faktoren mit `p <= q`
+- [x] 246 Test: `_run_native` lehnt Bool, Zahlen < 4, negative, Prim- und zu große Zahlen ab
+- [x] 247 Test: `native_status` enthält alle erwarteten Schlüssel
+- [x] 248 Test: `_MODE_MAP` deckt alle nativen Modi ohne doppelte IDs ab
+- [x] 249 Test: `verify_factors` akzeptiert große Produkte
+- [x] 250 Test: `IMPORT_TIME_SEC` ist endlich und nicht negativ
+- [x] 251 Test: `get_algorithms("")` liefert alle Algorithmen
+- [x] 252 Test: `get_algorithms` toleriert Leerzeichen nach Kommas
+- [x] 253 Test: `verify_factors(4, (2, 2))` ist gültig, `(0, 0)` nicht
+- [x] 254 Test: `STATUSES` enthält genau vier Status
+- [x] 255 Test: `PROFILES`-Reihenfolge entspricht der Reihenfolge von Profil `all`
+
+## N. Worker & Zuverlässigkeit II (256–268)
+
+- [x] 256 Test: `_peak_rss_kb` liefert `int` oder `None`
+- [x] 257 Test: `_measure` meldet `failed` bei ungültigem Ergebnis
+- [x] 258 Test: `_apply_worker_limits(None, None)` ist ein No-Op
+- [x] 259 Test: `format_worker_error` kurz und mit Traceback
+- [x] 260 Test: `_get_mp_context` liefert einen MP-Kontext
+- [x] 261 Test: `_worker_sigterm` wirft `_WorkerStop`
+- [x] 262 Test: `_parse_worker_request` lehnt ungültige Anfragen ab
+- [x] 263 Test: `_parse_worker_request` nutzt das Standard-Timeout
+- [x] 264 Test: `_WorkerProcess.startup_sec` ist positiv und wird gesammelt
+- [x] 265 Test: `--worker` überspringt leere Eingabezeilen
+- [x] 266 Test: `--worker` nutzt `--timeout` als Standard-Timeout
+- [x] 267 Test: `_demo_expired` wirft `TimeoutError`
+- [x] 268 Test: `_parse_worker_request` lehnt Bool als Timeout ab
+
+## O. Tests & Qualität II (269–284)
+
+- [x] 269 Test: bestehende Repo-Prüfung überspringt `.venv`
+- [x] 270 Test: alle Workflow-Aktionen nutzen gültige Version-Tags
+- [x] 271 Test: Makefile enthält alle Ziele inklusive `list`
+- [x] 272 Test: `.gitignore` ignoriert `/results/`
+- [x] 273 Test: `CHANGELOG.md` nennt Runde 2 und Ideen 201–300
+- [x] 274 Test: `Dockerfile` nutzt `python:3.12` und `g++`
+- [x] 275 Test: `requirements.txt` pinnt `orjson` exakt
+- [x] 276 Test: `requirements-dev.txt` bindet `requirements.txt` ein und pinnt exakt
+- [x] 277 Test: `pyproject.toml` nutzt Zeilenlänge 120
+- [x] 278 Test: Slop-Guard erkennt `silent-except`
+- [x] 279 Test: Slop-Guard erkennt `bare-except`
+- [x] 280 Test: Slop-Guard erkennt `debug-leftover`
+- [x] 281 Test: Slop-Guard erkennt `hardcoded-secret`
+- [x] 282 Test: Slop-Guard erkennt unsichere Workflow-Angaben
+- [x] 283 Test: `# slop-ignore` unterdrückt einen Befund
+- [x] 284 Test: `--files` meldet Fehler mit Exit-Code 1
+
+## P. Doku & Tooling II (285–300)
+
+- [x] 285 README: neue CLI-Flags dokumentieren
+- [x] 286 README: Umgebungsvariablen `NO_COLOR`, `RSAKNACKER_LANG`, `GITHUB_STEP_SUMMARY` dokumentieren
+- [x] 287 README: Worker-Server-Hinweis zu `--dry-run` und Fehlerantworten
+- [x] 288 README: Fehlerbehebung für `--output-dir`-Datei und `--compare`-Ordner
+- [x] 289 README: Profilliste mit Beschreibung
+- [x] 290 README.en: neue CLI-Flags und Umgebungsvariablen
+- [x] 291 README.en: Profilliste mit Beschreibung
+- [x] 292 CHANGELOG: Eintrag für Runde 2
+- [x] 293 CLI_EXAMPLES um neue Optionen erweitert
+- [x] 294 Makefile: Ziel `list` für `--list-algorithms`
+- [x] 295 Test: `--help` nennt die neuen Flags
+- [x] 296 Test: README nennt alle neuen Flags
+- [x] 297 Test: README.en nennt alle neuen Flags
+- [x] 298 Test: CHANGELOG nennt die neuen Features
+- [x] 299 Test: Makefile enthält das `list`-Ziel
+- [x] 300 Test: beide READMEs verlinken auf IDEAS.md
