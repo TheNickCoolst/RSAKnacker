@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import subprocess
@@ -65,6 +66,14 @@ BARE_EXCEPT_RE = re.compile(r"^\s*except\s*:")
 SILENT_EXCEPT_RE = re.compile(r"^\s*except\b[^#]*:\s*pass\s*(?:#.*)?$")
 DYNAMIC_EXEC_RE = re.compile(r"(?<![\w.])(?:eval|exec|__import__)\s*\(")
 
+# Python functions longer than this many lines get a warning (not an error).
+FUNCTION_LENGTH_LIMIT = 150
+# Existing long functions kept on purpose until #184 splits runner.py.
+LONG_FUNCTION_EXCEPTIONS = {
+    ("benchmarks/runner.py", "build_markdown_report"),
+    ("benchmarks/runner.py", "main"),
+}
+
 WORKFLOW_SAFE_REF_RE = re.compile(r"^(?:[0-9a-f]{40}|v?\d+(?:\.\d+)*)$")
 WORKFLOW_USES_RE = re.compile(r"\buses:\s*([^\s#]+)")
 RUNS_ON_RE = re.compile(r"^\s*runs-on:\s*(.+?)\s*$")
@@ -107,6 +116,41 @@ def check_line(path: str, line: str) -> list[tuple[str, str, str]]:
             if rx.search(line):
                 findings.append(("warning", "cleanup", f"{name} in added line"))
     return findings
+
+
+def check_long_functions(path: str, text: str, added_lines: set[int] | None = None) -> list[dict]:
+    """Return long-function warnings for Python source text."""
+    if PurePosixPath(path).suffix.lower() not in PY_SUFFIXES:
+        return []
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    lines = text.splitlines()
+    problems: list[dict] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.end_lineno is None:
+            continue
+        length = node.end_lineno - node.lineno + 1
+        if length <= FUNCTION_LENGTH_LIMIT or (path, node.name) in LONG_FUNCTION_EXCEPTIONS:
+            continue
+        if added_lines is not None and node.lineno not in added_lines:
+            continue
+        if 0 < node.lineno <= len(lines) and IGNORE_MARK in lines[node.lineno - 1]:
+            continue
+        problems.append({
+            "file": path,
+            "line": node.lineno,
+            "severity": "warning",
+            "rule": "long-function",
+            "message": (
+                f"function `{node.name}` has {length} lines (limit {FUNCTION_LENGTH_LIMIT}); "
+                f"split it or add `# {IGNORE_MARK}` on the def line"
+            ),
+        })
+    return problems
 
 
 def parse_added_lines(diff_text: str):
@@ -218,6 +262,13 @@ def scan_diff(root: Path, base: str) -> list[dict]:
     problems: list[dict] = []
     for path, lines in by_file.items():
         problems.extend(scan_lines(root, path, lines))
+        if not should_skip(path) and PurePosixPath(path).suffix.lower() in PY_SUFFIXES:
+            try:
+                text = (root / path).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            added = {number for number, _ in lines}
+            problems.extend(check_long_functions(path, text, added))
     return problems
 
 
@@ -235,6 +286,7 @@ def scan_paths(root: Path, paths: list[str]) -> list[dict]:
             continue
         numbered = list(enumerate(text.splitlines(), start=1))
         problems.extend(scan_lines(root, rel, numbered))
+        problems.extend(check_long_functions(rel, text))
     return problems
 
 

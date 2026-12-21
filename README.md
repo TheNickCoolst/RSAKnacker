@@ -108,6 +108,77 @@ Slop-Guard für den Diff gegen HEAD:
 python3 .github/scripts/slop_guard.py --base HEAD
 ```
 
+### Slop-Guard-Regeln
+
+Der Guard prüft geänderte Zeilen, explizite Dateien oder alle Dateien. Fehler brechen mit Exit-Code 1 ab, Warnungen nicht.
+
+- Fehler: Merge-Konfliktmarker, mögliche Secrets, Debug-Code, nacktes `except:`, verschlucktes `except ...: pass`, `eval`/`exec`/`__import__` und unsichere Workflow-Angaben.
+- Warnungen: `console.log`/`console.debug`, `TODO`/`FIXME`/`XXX` und Python-Funktionen über 150 Zeilen (`long-function`).
+- Bestehende Ausnahmen für lange Funktionen: `build_markdown_report` und `main` in `benchmarks/runner.py`.
+- `# slop-ignore` unterdrückt einen Befund in dieser Zeile; bei Funktionen steht `# slop-ignore` in der `def`-Zeile.
+
+### Architekturüberblick
+
+- `algorithms/base.py`: Schnittstelle `Factorizer`, `verify_factors` und Kategorie `baseline`/`idea`.
+- `algorithms/__init__.py`: Registry `ALGORITHMS` und Auswahl über `get_algorithms`.
+- `algorithms/*.py`: Python-Baselines und Ideen; `cpp_factorizers.py` bindet die C++20-Modi aus `native/fast_factor.cpp` per `ctypes` an.
+- `benchmarks/dataset.py`: deterministische Testfall-Erzeugung, Miller-Rabin-Test und JSON-Cache.
+- `benchmarks/runner.py`: CLI, isolierter Arbeitsprozess mit Queue und Neustart, CSV/JSON/Markdown-Berichte.
+- `tests/`: Unit- und Eigenschaftstests; `tests/conftest.py` enthält gemeinsame Fixtures.
+
+### Beispielausgabe `--preset quick`
+
+Befehl:
+
+```bash
+python3 -m benchmarks.runner --preset quick --algorithms trial_division,fermat,pollard_rho --samples 1 --timeout 5 --output-dir results
+```
+
+Gekürzte echte Ausgabe (Lauf vom 2026-12-21):
+
+```text
+Erzeuge Fall 1 von 4
+Erzeuge Fall 2 von 4
+Erzeuge Fall 3 von 4
+Erzeuge Fall 4 von 4
+Fall 1 von 12 | [balanced |  32-bit | #1] trial_division         -> ok      (249 µs)
+Fall 2 von 12 | [balanced |  32-bit | #1] fermat                 -> ok      (81 µs)
+Fall 3 von 12 | [balanced |  32-bit | #1] pollard_rho            -> ok      (83 µs)
+Fall 4 von 12 | [balanced |  40-bit | #1] trial_division         -> ok      (4.72 ms)
+Fall 5 von 12 | [balanced |  40-bit | #1] fermat                 -> ok      (11 µs)
+Fall 6 von 12 | [balanced |  40-bit | #1] pollard_rho            -> ok      (101 µs)
+Fall 7 von 12 | [balanced |  48-bit | #1] trial_division         -> ok      (60.76 ms)
+Fall 8 von 12 | [balanced |  48-bit | #1] fermat                 -> ok      (9.67 ms)
+Fall 9 von 12 | [balanced |  48-bit | #1] pollard_rho            -> ok      (1.45 ms)
+Fall 10 von 12 | [balanced |  56-bit | #1] trial_division         -> ok      (1.084 s)
+Fall 11 von 12 | [balanced |  56-bit | #1] fermat                 -> ok      (37.07 ms)
+Fall 12 von 12 | [balanced |  56-bit | #1] pollard_rho            -> ok      (639 µs)
+
+# 🔐 RSAKnacker — Benchmark & Research Report
+
+- **Config:** Preset=`quick` | Bits=`32,40,48,56` | Samples/Bit=`1` | Timeout=`5.0s`
+- **Runner:** 1.2.0 | **Status:** 12 ok, 0 timeout, 0 failed, 0 error
+
+## 🏆 Algorithm Leaderboard
+
+| Rank | Algorithm | Type | Max Bits Factored (test data) | Wins | Timeouts | Avg Speedup vs `pollard_rho` |
+|---|---|---|---|---|---|---|
+| #1 | `pollard_rho` | 📏 BASE | **56-bit** | 2 | 0 | **1.00×** |
+| #2 | `fermat` | 📏 BASE | **56-bit** | 2 | 0 | **0.39×** |
+| #3 | `trial_division` | 📏 BASE | **56-bit** | 0 | 0 | **0.02×** |
+
+## 📊 Profil: `balanced`
+
+| Bits | `trial_division` | `fermat` | `pollard_rho` | 🏆 Fastest |
+|---|---|---|---|---|
+| **32-bit** | ✅ 0.00 s | ✅ 0.00 s | ✅ 0.00 s | `fermat` (0.00 s) |
+| **40-bit** | ✅ 0.00 s | ✅ 0.00 s | ✅ 0.00 s | `fermat` (0.00 s) |
+| **48-bit** | ✅ 0.06 s | ✅ 0.01 s | ✅ 0.00 s | `pollard_rho` (0.00 s) |
+| **56-bit** | ✅ 1.08 s | ✅ 0.04 s | ✅ 0.00 s | `pollard_rho` (0.00 s) |
+```
+
+Der Lauf schreibt zusätzlich `results/latest.json` und den vollständigen `results/summary.md` mit Perzentilen, Mermaid-Kurve und Extrapolation.
+
 ### CLI-Regeln
 
 - `--bits` braucht ganze Zahlen ab 16. Doppelte Bitgrößen werden entfernt und aufsteigend sortiert.

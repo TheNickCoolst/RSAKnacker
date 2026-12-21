@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import random
-import signal
 
 import pytest
 
@@ -160,36 +159,36 @@ def _alarm_handler(signum, frame):  # noqa: ARG001
     raise _CallTimeout
 
 
-@pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="POSIX timer required")
 @pytest.mark.parametrize("algo_name", sorted(ALGORITHMS))
-def test_algorithm_handles_invalid_and_tiny_inputs_fast(algo_name: str) -> None:
+def test_algorithm_handles_invalid_and_tiny_inputs_fast(algo_name: str, posix_timer) -> None:
     """No algorithm may hang, crash or return a wrong pair on invalid and tiny input."""
     algo = ALGORITHMS[algo_name]
-    previous = signal.signal(signal.SIGALRM, _alarm_handler)
+    signal_mod = posix_timer
+    previous = signal_mod.signal(signal_mod.SIGALRM, _alarm_handler)
     try:
         for n in (0, 1, 2, 3, 4, 9, 15, 21, 25, 97, 101 * 103, -15):
-            signal.setitimer(signal.ITIMER_REAL, 2.0)
+            signal_mod.setitimer(signal_mod.ITIMER_REAL, 2.0)
             try:
                 res = algo.factor(n)
             except _CallTimeout:
                 pytest.fail(f"{algo_name}.factor({n}) did not finish within 2 seconds")
             finally:
-                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal_mod.setitimer(signal_mod.ITIMER_REAL, 0)
             assert res is None or verify_factors(n, res), (
                 f"{algo_name} returned {res!r} for n={n}"
             )
         for prime in (5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 101, 1009):
-            signal.setitimer(signal.ITIMER_REAL, 2.0)
+            signal_mod.setitimer(signal_mod.ITIMER_REAL, 2.0)
             try:
                 res = algo.factor(prime)
             except _CallTimeout:
                 pytest.fail(f"{algo_name}.factor({prime}) did not finish within 2 seconds")
             finally:
-                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal_mod.setitimer(signal_mod.ITIMER_REAL, 0)
             assert res is None, f"{algo_name} returned {res!r} for prime n={prime}"
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
+        signal_mod.setitimer(signal_mod.ITIMER_REAL, 0)
+        signal_mod.signal(signal_mod.SIGALRM, previous)
 
 
 @pytest.mark.parametrize("algo_name", ["idea_cpp_siqs", "idea_cpp_uber_hybrid", "idea_cpp_ilp_rho"])
