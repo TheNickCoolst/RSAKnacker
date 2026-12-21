@@ -198,10 +198,10 @@ Die Nummern sind fest und werden nicht verschoben.
 - [ ] 167 Workflow: Ergebnis-Diff gegen main veröffentlichen
 - [ ] 168 Workflow: Preset-Auswahl beim manuellen Start
 - [ ] 169 Workflow: Beispiel der Job-Summary dokumentieren
-- [ ] 170 Workflow: Rechte auf contents: read begrenzen (prüfen)
+- [x] 170 Workflow: Rechte auf contents: read begrenzen (prüfen)
 - [x] 171 Slop-Guard-Regeln dokumentieren
 - [x] 172 Slop-Guard um Regel für zu lange Funktionen erweitern
-- [ ] 173 Slop-Guard als lokalen pre-commit-Hook nutzen
+- [x] 173 Slop-Guard als lokalen pre-commit-Hook nutzen
 - [x] 174 Slop-Guard --json im CI auswerten
 - [x] 175 Abhängigkeiten exakt pinnen
 - [x] 176 requirements-dev.txt abtrennen
@@ -216,8 +216,8 @@ Die Nummern sind fest und werden nicht verschoben.
 - [x] 182 IDEAS.md nach jedem Durchgang aktualisieren
 - [x] 183 .gitignore um lokale Scratch-Ordner erweitern
 - [x] 184 runner.py in kleinere Module aufteilen
-- [ ] 185 Typannotationen mit mypy prüfen
-- [ ] 186 Lint mit ruff einführen
+- [x] 185 Typannotationen mit mypy prüfen
+- [x] 186 Lint mit ruff einführen
 - [ ] 187 Formatierung mit ruff format vereinheitlichen
 - [ ] 188 Tote Hilfsfunktionen suchen
 - [ ] 189 Duplizierten Code in Report-Funktionen reduzieren

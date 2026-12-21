@@ -1,18 +1,18 @@
 """Report formatting, statistics and output helpers for the benchmark runner."""
 from __future__ import annotations
 
-from contextlib import contextmanager
 import csv
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from functools import lru_cache
 import io
 import math
 import os
-from pathlib import Path
 import platform
 import re
 import sys
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ def _fit_log2_linear(xs: list[float], ys_sec: list[float]) -> tuple[float, float
     denom = sum((x - mx) ** 2 for x in xs)
     if denom <= 0:
         return None
-    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / denom
     intercept = my - slope * mx
     return slope, intercept
 
@@ -235,14 +235,14 @@ def build_markdown_report(
 ) -> str:
     """Build the Markdown summary with status counts, leaderboard, tables and curve."""
     text = _report_text(lang)
-    status_counts = {status: 0 for status in ("ok", "timeout", "failed", "error")}
+    status_counts = dict.fromkeys(("ok", "timeout", "failed", "error"), 0)
     for result in results:
         status_counts[result.status] = status_counts.get(result.status, 0) + 1
 
     lines: list[str] = [
         "# 🔐 RSAKnacker — Benchmark & Research Report",
         "",
-        f"- **Timestamp (UTC):** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
+        f"- **Timestamp (UTC):** {datetime.now(UTC).strftime('%Y-%m-%d %H:%M:%S UTC')}",
         f"- **Hardware:** Python {platform.python_version()} | `{platform.processor() or platform.machine()}` | **{os.cpu_count()} CPU Cores**",
         f"- **Config:** {f'Preset=`{preset}` | ' if preset else ''}"
         f"{f'Parallel=`{jobs} workers` (timings may be distorted) | ' if parallel else ''}"
@@ -538,7 +538,7 @@ def _format_progress_status(status: str, mode: str) -> str:
 @contextmanager
 def _report_writer(directory: Path, interactive: bool) -> Iterator[Callable[[str, bytes], None]]:
     directory.mkdir(parents=True, exist_ok=True)
-    streams = {}
+    streams: dict[str, io.BufferedWriter] = {}
 
     def write(name: str, data: bytes) -> None:
         path = directory / name

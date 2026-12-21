@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -80,7 +81,8 @@ def compare_runs(previous: dict[str, Any], current: dict[str, Any]) -> list[dict
     return rows
 
 
-def summarize(rows: list[dict[str, Any]]) -> dict[str, int]:
+def summarize(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
+    rows = list(rows)
     speedups = [row["speedup"] for row in rows if row["speedup"] is not None]
     return {
         "keys": len(rows),

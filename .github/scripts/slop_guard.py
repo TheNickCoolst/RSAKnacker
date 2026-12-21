@@ -18,7 +18,6 @@ import ast
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path, PurePosixPath
 
 IGNORE_MARK = "slop-ignore"
@@ -239,7 +238,7 @@ def check_workflows(root: Path) -> list[dict]:
 
 
 def _git(root: Path, *args: str) -> str:
-    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout

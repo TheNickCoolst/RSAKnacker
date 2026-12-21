@@ -16,9 +16,9 @@ class Factorizer(ABC):
         raise NotImplementedError
 
 
-def verify_factors(n: int, result: tuple[int, int] | None) -> bool:
+def verify_factors(n: int, result: object) -> bool:
     """Verify that result is a valid non-trivial factorization of n."""
-    if result is None or len(result) != 2:
+    if not isinstance(result, (list, tuple)) or len(result) != 2:
         return False
     p, q = result
     if not isinstance(p, int) or not isinstance(q, int):

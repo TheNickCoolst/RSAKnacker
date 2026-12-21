@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
-from pathlib import Path
 import shutil
 import subprocess
 import time
+from pathlib import Path
 
 from algorithms.base import Factorizer
 from benchmarks.dataset import is_probable_prime

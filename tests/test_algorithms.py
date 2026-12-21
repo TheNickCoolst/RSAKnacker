@@ -4,12 +4,12 @@ import csv
 import json
 import multiprocessing as mp
 import os
-from pathlib import Path
 import random
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -68,7 +68,8 @@ def test_runner_worker_reuse_and_timeout_recovery() -> None:
     hard = generate_semiprime(bits=72, rng=rng, profile="balanced")
     for _ in range(3):
         res = run_single_case("pollard_rho", "baseline", case, timeout=5)
-        assert res.status == "ok" and verify_factors(case.n, tuple(map(int, res.factors)))
+        assert res.status == "ok" and res.factors is not None
+        assert verify_factors(case.n, tuple(map(int, res.factors)))
     timed_out = run_single_case("trial_division", "baseline", hard, timeout=0.05)
     assert timed_out.status == "timeout" and timed_out.elapsed_sec == 0.05
     recovered = run_single_case("pollard_rho", "baseline", case, timeout=5)
@@ -697,7 +698,9 @@ def test_worker_discards_stale_reply_for_old_task_id() -> None:
         worker._results.put((0, "ok", 0.001, ["1", "1"], None, None))
         outcome = worker.run("pollard_rho", case.n, timeout=5)
         assert outcome[0] == "ok"
-        assert outcome[2] is not None and verify_factors(case.n, tuple(map(int, outcome[2])))
+        factors = outcome[2]
+        assert factors is not None
+        assert verify_factors(case.n, tuple(map(int, factors)))
     finally:
         worker.stop()
 
@@ -722,7 +725,7 @@ def test_worker_restart_reasons_timeout_and_crash(monkeypatch: pytest.MonkeyPatc
     assert runner_mod._WORKER_RESTART_REASONS == {"timeout": 1, "crash": 1}
     recovered = run_single_case("pollard_rho", "baseline", case, timeout=5)
     assert recovered.status == "ok" and recovered.factors == first.factors
-    assert runner_mod._WORKER_RESTARTS == sum(runner_mod._WORKER_RESTART_REASONS.values())
+    assert sum(runner_mod._WORKER_RESTART_REASONS.values()) == runner_mod._WORKER_RESTARTS
 
 
 def _pid_alive(pid: int) -> bool:
@@ -773,7 +776,7 @@ def test_worker_stop_skips_sentinel_when_process_already_dead() -> None:
         calls.append(args)
         raise AssertionError("dead worker must not get a stop sentinel")
 
-    worker._tasks.put = fail_put
+    worker._tasks.put = fail_put  # type: ignore[method-assign]
     worker.stop()
     assert calls == []
     assert not worker.is_alive() and worker._proc.exitcode is not None
@@ -794,7 +797,7 @@ def test_cli_csv_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         "n", "status", "elapsed_sec", "peak_rss_kb", "factors", "error",
     ]
     assert rows[0]["peak_rss_kb"] != ""
-    for row, result in zip(rows, data["results"]):
+    for row, result in zip(rows, data["results"], strict=True):
         assert row["algorithm"] == result["algorithm"] == "fermat"
         assert row["n"] == result["n"] and row["status"] == "ok"
         p, q = map(int, row["factors"].split("*"))
@@ -815,9 +818,10 @@ def test_cli_compact_json_is_smaller(tmp_path: Path, monkeypatch: pytest.MonkeyP
     pretty = json.loads(outputs["pretty"])
     compact = json.loads(outputs["compact"])
     assert pretty["config"] == compact["config"]
-    strip_time = lambda rows: [
-        {k: v for k, v in row.items() if k not in ("elapsed_sec", "peak_rss_kb")} for row in rows
-    ]
+    def strip_time(rows: list[dict]) -> list[dict]:
+        return [
+            {k: v for k, v in row.items() if k not in ("elapsed_sec", "peak_rss_kb")} for row in rows
+        ]
     assert strip_time(pretty["results"]) == strip_time(compact["results"])
     assert len(outputs["compact"]) < len(outputs["pretty"])
     assert b"\n" not in outputs["compact"]
@@ -1193,9 +1197,9 @@ def test_cli_parallel_jobs_matches_sequential(tmp_path: Path, monkeypatch: pytes
         "runner", "--bits", "32,40", "--algorithms", "fermat,pollard_rho",
         "--samples", "1", "--timeout", "5", "--quiet",
     ]
-    monkeypatch.setattr(sys, "argv", base + ["--output-dir", str(tmp_path / "seq")])
+    monkeypatch.setattr(sys, "argv", [*base, "--output-dir", str(tmp_path / "seq")])
     main()
-    monkeypatch.setattr(sys, "argv", base + ["--jobs", "2", "--output-dir", str(tmp_path / "par")])
+    monkeypatch.setattr(sys, "argv", [*base, "--jobs", "2", "--output-dir", str(tmp_path / "par")])
     main()
     seq = json.loads((tmp_path / "seq" / "latest.json").read_text())
     par = json.loads((tmp_path / "par" / "latest.json").read_text())
@@ -1497,7 +1501,7 @@ def test_pollard_rho_batch_size_configurable_across_sizes() -> None:
     import algorithms.pollard_rho as rho_mod
 
     assert rho_mod.DEFAULT_BATCH_SIZE == 128
-    assert ALGORITHMS["pollard_rho"].batch_size == rho_mod.DEFAULT_BATCH_SIZE
+    assert ALGORITHMS["pollard_rho"].batch_size == rho_mod.DEFAULT_BATCH_SIZE  # type: ignore[attr-defined]
     for bad in (0, -1, 1.5, True):
         with pytest.raises(ValueError):
             rho_mod.PollardRhoFactorizer(batch_size=bad)  # type: ignore[arg-type]
@@ -1824,6 +1828,7 @@ def test_worker_restart_leaves_no_child_process() -> None:
     hard = generate_semiprime(bits=72, rng=rng, profile="balanced")
     try:
         assert run_single_case("pollard_rho", "baseline", case, timeout=5).status == "ok"
+        assert runner_mod._WORKER is not None
         old_pid = runner_mod._WORKER._proc.pid
         assert run_single_case("trial_division", "baseline", hard, timeout=0.05).status == "timeout"
         assert not _pid_alive(old_pid) and runner_mod._WORKER is None
@@ -1846,6 +1851,7 @@ def test_quadratic_sieve_block_growth_and_stats() -> None:
     assert qs_mod._next_block_size(65536, False, 65536) == 65536
     assert qs_mod._next_block_size(2048, True, 65536) == 2048
     algorithm = ALGORITHMS["quadratic_sieve"]
+    assert isinstance(algorithm, qs_mod.QuadraticSieveFactorizer)
     rng = random.Random(11)
     case = generate_semiprime(bits=32, rng=rng, profile="balanced")
     res = algorithm.factor(case.n)

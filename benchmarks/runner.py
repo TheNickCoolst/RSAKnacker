@@ -3,15 +3,10 @@ from __future__ import annotations
 
 import argparse
 import atexit
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 import csv
-from datetime import datetime, timezone
-from functools import lru_cache
 import io
 import json
 import os
-from pathlib import Path
 import platform
 import queue
 import re
@@ -19,6 +14,11 @@ import signal
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -27,49 +27,49 @@ if TYPE_CHECKING:
 from algorithms import ALGORITHMS, IMPORT_TIME_SEC, get_algorithms
 from algorithms.cpp_factorizers import native_status, preload_native_library
 from benchmarks.dataset import BenchmarkCase, generate_suite
+from benchmarks.reporting import _COLOR_CODES as _COLOR_CODES
+from benchmarks.reporting import _REPORT_STRINGS as _REPORT_STRINGS
 from benchmarks.reporting import (
-    CaseResult,
     JSON_SCHEMA_VERSION,
     RUNNER_VERSION,
-    TABLE_DECIMALS,
-    _COLOR_CODES,
-    _REPORT_STRINGS,
-    _color_enabled,
+    CaseResult,
     _compare_results,
     _decimal,
-    _fit_log2_linear,
     _format_duration,
-    _format_extrapolated_log2,
     _format_progress_status,
-    _format_table_duration,
-    _format_table_estimate,
-    _median,
-    _percentile,
     _report_text,
     _report_writer,
     _runtime_statistics,
-    _shorten_error,
-    _shorten_n,
     build_csv,
     build_markdown_report,
 )
+from benchmarks.reporting import TABLE_DECIMALS as TABLE_DECIMALS
+from benchmarks.reporting import _color_enabled as _color_enabled
+from benchmarks.reporting import _fit_log2_linear as _fit_log2_linear
+from benchmarks.reporting import _format_extrapolated_log2 as _format_extrapolated_log2
+from benchmarks.reporting import _format_table_duration as _format_table_duration
+from benchmarks.reporting import _format_table_estimate as _format_table_estimate
+from benchmarks.reporting import _median as _median
+from benchmarks.reporting import _percentile as _percentile
+from benchmarks.reporting import _shorten_error as _shorten_error
+from benchmarks.reporting import _shorten_n as _shorten_n
+from benchmarks.worker import _apply_worker_limits as _apply_worker_limits
 from benchmarks.worker import (
-    _Outcome,
-    _WorkerStop,
-    _apply_worker_limits,
     _cpu_info,
     _demo_expired,
     _demo_timer,
     _get_mp_context,
     _measure,
     _next_task_id,
-    _peak_rss_kb,
+    _Outcome,
     _run_demo_fixture,
     _worker_loop,
-    _worker_sigterm,
     format_worker_error,
-    resource,
 )
+from benchmarks.worker import _peak_rss_kb as _peak_rss_kb
+from benchmarks.worker import _worker_sigterm as _worker_sigterm
+from benchmarks.worker import _WorkerStop as _WorkerStop
+from benchmarks.worker import resource as resource
 
 PRESETS: dict[str, tuple[int, ...]] = {
     "quick": (32, 40, 48, 56),
@@ -114,7 +114,7 @@ class _WorkerProcess:
         ctx = _get_mp_context()
         self._tasks = ctx.Queue()
         self._results = ctx.Queue()
-        self._proc = ctx.Process(
+        self._proc = ctx.Process(  # type: ignore[attr-defined]
             target=_worker_loop,
             args=(
                 self._tasks, self._results,
@@ -244,7 +244,6 @@ class _WorkerPool:
             self._free.put(worker)
 
     def run_many(self, tasks: list[tuple[str, int, float]]) -> list[_Outcome]:
-        global _WORKER_RESTARTS
         outcomes: list[_Outcome | None] = [None] * len(tasks)
 
         def execute(index: int, algo_name: str, n: int, timeout: float) -> None:
@@ -333,7 +332,7 @@ def load_cases_from_csv(path: Path) -> list[BenchmarkCase]:
         header = True
         lowered = [cell.strip().lower() for cell in first_row]
         if "n" not in lowered:
-            raise ValueError("header must contain an 'n' column")
+            raise ValueError("header must contain an 'n' column") from None
         n_col = lowered.index("n")
     data_rows = rows[1:] if header else rows
     if not data_rows:
@@ -545,6 +544,7 @@ def main() -> None:
     profiles = ["balanced", "close_primes", "smooth", "unbalanced"] if args.profile == "all" else [args.profile]
     prep_start = time.perf_counter()
     use_fixtures = args.demo_2048 and args.seed == 42 and 1 <= args.samples <= 3
+    cases: Sequence[BenchmarkCase]
     if args.input_csv:
         try:
             cases = load_cases_from_csv(Path(args.input_csv))
@@ -704,7 +704,7 @@ def _run_cases_parallel(
     results: list[CaseResult] = []
     total_cases = len(entries)
     for progress, ((prof, bits, name, run_index, case), (status, elapsed, factors, err, peak_rss_kb)) in enumerate(
-        zip(entries, outcomes), start=1
+        zip(entries, outcomes, strict=True), start=1
     ):
         res = CaseResult(
             algorithm=name,
@@ -757,7 +757,7 @@ def _write_results(
     #   comparison       list   optional diff rows when --compare is used.
     json_payload: dict[str, object] = {
         "schema_version": JSON_SCHEMA_VERSION,
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "timestamp_utc": datetime.now(UTC).isoformat(),
         "preparation_sec": prep_seconds,
         "config": {
             "input_source": "fixtures" if use_fixtures else ("csv" if args.input_csv else "generated"),

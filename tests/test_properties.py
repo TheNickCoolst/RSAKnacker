@@ -8,7 +8,10 @@ from algorithms import ALGORITHMS, get_algorithms
 from algorithms.base import verify_factors
 from benchmarks.dataset import generate_semiprime, generate_suite, is_probable_prime
 from benchmarks.runner import (
-    CaseResult, _fit_log2_linear, _format_duration, _format_extrapolated_log2,
+    CaseResult,
+    _fit_log2_linear,
+    _format_duration,
+    _format_extrapolated_log2,
     build_markdown_report,
 )
 
@@ -155,7 +158,7 @@ class _CallTimeout(Exception):
     pass
 
 
-def _alarm_handler(signum, frame):  # noqa: ARG001
+def _alarm_handler(signum, frame):
     raise _CallTimeout
 
 

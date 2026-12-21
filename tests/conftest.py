@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 import random
+from collections.abc import Callable
 
 import pytest
 

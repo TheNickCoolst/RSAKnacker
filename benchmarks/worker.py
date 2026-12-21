@@ -1,10 +1,8 @@
 """Isolated worker execution helpers for the benchmark runner."""
 from __future__ import annotations
 
-from contextlib import contextmanager, suppress
 import itertools
 import os
-from pathlib import Path
 import platform
 import signal
 import subprocess
@@ -12,12 +10,14 @@ import sys
 import threading
 import time
 import traceback
+from contextlib import contextmanager, suppress
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 try:
     import resource
 except ImportError:  # pragma: no cover - Windows has no resource module
-    resource = None
+    resource = None  # type: ignore[assignment]
 
 if TYPE_CHECKING:
     import multiprocessing as mp
@@ -96,7 +96,7 @@ class _WorkerStop(Exception):
     pass
 
 
-def _worker_sigterm(signum, frame):  # noqa: ARG001
+def _worker_sigterm(signum, frame):
     raise _WorkerStop
 
 
